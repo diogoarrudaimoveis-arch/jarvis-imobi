@@ -1,0 +1,21 @@
+# Jarvis Imobi · tela do Jarvis em http://localhost:8765
+# Microfone e alto-falante ficam no Windows (jarvis_claude.py), que envia o estado para cá.
+name: jarvis
+services:
+  jarvis-hud:
+    image: jarvis-hud:imobi
+    container_name: jarvis-hud
+    build:
+      context: .
+      dockerfile: Dockerfile.hud
+    ports:
+      - "127.0.0.1:8765:8765"
+    volumes:
+      # só leitura: editar a tela no Windows reflete na hora, sem rebuild
+      - ./hud:/app/hud:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    restart: unless-stopped

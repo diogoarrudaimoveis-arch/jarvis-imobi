@@ -1,0 +1,38 @@
+# Jarvis Imobi · CodeGraph: memória de código do Claude (grafo de símbolos + mapa visual).
+# Configuração em codegraph/.env (o instalador cria a partir de .env.exemplo):
+#   PROJETO_DIR    pasta do projeto que o Claude Code usa (montada SOMENTE LEITURA)
+#   JARVIS_VOZ_DIR pasta voz do Jarvis (SOMENTE LEITURA)
+services:
+  codegraph:
+    build: .
+    image: codegraph:local
+    container_name: codegraph
+    restart: unless-stopped
+    network_mode: none          # sem rede: nada sai do container
+    cpus: "1.0"                 # limite para não pesar no Docker Desktop
+    mem_limit: 1g
+    environment:
+      CODEGRAPH_INTERVALO: "${CODEGRAPH_INTERVALO:-1800}"
+      CODEGRAPH_EXCLUIR: "${CODEGRAPH_EXCLUIR:-}"
+      CODEGRAPH_PASTA_SALAS: "${CODEGRAPH_PASTA_SALAS:-escritorio}"
+    volumes:
+      - type: bind
+        source: "${PROJETO_DIR:?defina PROJETO_DIR em codegraph/.env}"
+        target: /projeto
+        read_only: true
+      - codegraph-indice:/work
+      # Jarvis: só o código de voz, somente leitura (sem .venv e sem o código do OpenJarvis)
+      - type: bind
+        source: "${JARVIS_VOZ_DIR:?defina JARVIS_VOZ_DIR em codegraph/.env}"
+        target: /projeto-jarvis-voz
+        read_only: true
+      - { type: tmpfs, target: /projeto-jarvis-voz/vozes }
+      - { type: tmpfs, target: /projeto-jarvis-voz/assets }
+      - { type: tmpfs, target: /projeto-jarvis-voz/perfil-navegador }
+      - { type: tmpfs, target: /projeto-jarvis-voz/rostos }
+      - { type: tmpfs, target: /projeto-jarvis-voz/capturas }
+      - ./mapa:/mapa              # única pasta gravável: o mapa visual (abre em mapa/index.html)
+      # Máscara: o container não enxerga o .env da raiz do projeto
+      - { type: bind, source: ./vazio, target: /projeto/.env, read_only: true }
+volumes:
+  codegraph-indice:

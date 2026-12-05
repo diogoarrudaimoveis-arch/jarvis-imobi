@@ -1,0 +1,7 @@
+# scripts que rodam dentro do Linux dos containers e o patch precisam de LF em qualquer PC
+*.sh        text eol=lf
+Dockerfile* text eol=lf
+*.patch     text eol=lf
+# scripts do Windows
+*.ps1       text eol=crlf
+*.cmd       text eol=crlf

@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Jarvis Imobi</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Tela do Jarvis Imobi · v2
+  - Várias telas (uma por monitor): ?tela=centro | noticias | nucleo | escritorio | qualquer nome novo
+  - Widgets que se arrastam (pelo título), mudam de tamanho (canto) e fecham (×)
+  - "Personalizar tela": liga/desliga widgets, renomeia, reorganiza e volta ao padrão
+  - Layout de cada tela fica salvo neste navegador (localStorage)
+  - Dados: /estado (processo de voz), Open-Meteo (clima), Google Notícias via processo de voz
+-->
+<style>
+  :root{
+    --bg:#020814; --ink:#cfe9ff; --dim:#5f86ad; --cyan:#3fc3ff; --cyan2:#7fe1ff; --ok:#7dffb0; --warn:#ffcf6b; --bad:#ff7a8a;
+    --panel:rgba(8,28,58,.62); --edge:rgba(90,190,255,.32); --mono:Consolas,"Cascadia Mono",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}
+  body{background:
+      radial-gradient(ellipse at 50% 48%, rgba(20,80,170,.33), transparent 62%),
+      linear-gradient(rgba(63,195,255,.045) 1px, transparent 1px) 0 0/48px 48px,
+      linear-gradient(90deg, rgba(63,195,255,.045) 1px, transparent 1px) 0 0/48px 48px, var(--bg);}
+  #orb{position:fixed;inset:0;width:100%;height:100%;transition:opacity .5s}
+  body.sem-orbe #orb{opacity:0}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+
+  /* ---------- barra do topo ---------- */
+  #topo{position:fixed;top:0;left:0;right:0;height:56px;z-index:30;display:flex;align-items:center;gap:14px;padding:0 16px;
+    background:linear-gradient(180deg,rgba(2,10,24,.92),rgba(2,10,24,.55));border-bottom:1px solid rgba(63,195,255,.18)}
+  #topo .marca{display:flex;align-items:center;gap:10px;min-width:0}
+  #topo .marca img{height:30px;filter:drop-shadow(0 0 6px rgba(63,195,255,.35))}
+  #topo .marca b{font:700 14px var(--mono);letter-spacing:.35em;color:var(--cyan2)}
+  #topo .marca span{font:11px var(--mono);letter-spacing:.2em;color:var(--dim);white-space:nowrap}
+  #abas{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0}
+  #abas button{font:600 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;padding:6px 10px;border-radius:7px;
+    border:1px solid rgba(63,195,255,.25);color:var(--dim);white-space:nowrap}
+  #abas button.on{color:var(--cyan2);border-color:var(--cyan);background:rgba(63,195,255,.12);box-shadow:0 0 12px rgba(63,195,255,.25)}
+  #abas button:hover{color:#fff}
+  .chips{display:flex;gap:12px;align-items:center;font:600 10px var(--mono);letter-spacing:.14em;color:var(--dim);white-space:nowrap}
+  .chips i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);margin-right:6px}
+  .chips .off i{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+  #relogio-topo{font:600 15px var(--mono);color:var(--cyan2);letter-spacing:.08em}
+  .ico{width:30px;height:30px;border-radius:8px;border:1px solid rgba(63,195,255,.3);color:var(--cyan2);display:grid;place-items:center;font-size:14px}
+  .ico:hover{background:rgba(63,195,255,.18)}
+  @media (max-width:1100px){ .chips .so-largo{display:none} #topo .marca span{display:none} }
+
+  /* ---------- status central ---------- */
+  #status-box{position:fixed;top:68px;left:0;right:0;text-align:center;pointer-events:none;z-index:2}
+  #status{font:700 15px var(--mono);letter-spacing:.55em;color:var(--cyan2);text-shadow:0 0 14px rgba(63,195,255,.8)}
+  #status-sub{font:10px var(--mono);letter-spacing:.24em;color:var(--dim);margin-top:6px;text-transform:uppercase}
+
+  /* ---------- widgets ---------- */
+  .w{position:fixed;display:flex;flex-direction:column;border-radius:12px;z-index:10;min-width:200px;min-height:120px;
+    background:var(--panel);border:1px solid var(--edge);backdrop-filter:blur(7px);
+    box-shadow:0 0 26px rgba(30,120,255,.16), inset 0 0 18px rgba(63,195,255,.05);transition:opacity .5s, transform .5s, box-shadow .2s}
+  .w.ativo{box-shadow:0 0 0 1px var(--cyan),0 0 30px rgba(63,195,255,.45);z-index:12}
+  .w .hd{display:flex;align-items:center;gap:8px;padding:9px 10px 7px 12px;cursor:move;user-select:none;touch-action:none}
+  .w .hd .pt{width:6px;height:6px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan);flex:none}
+  .w .hd .tt{font:700 10px var(--mono);letter-spacing:.2em;color:var(--cyan2);text-transform:uppercase;flex:1;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .w .hd .tg{font:9px var(--mono);letter-spacing:.12em;color:var(--dim);padding:2px 6px;border:1px solid rgba(63,195,255,.22);border-radius:5px}
+  .w .hd .x{width:20px;height:20px;border-radius:5px;color:var(--dim);font-size:13px;line-height:1}
+  .w .hd .x:hover{color:#fff;background:rgba(255,120,140,.25)}
+  .w .bd{flex:1;overflow:auto;padding:4px 12px 12px;font-size:13px;scrollbar-width:thin;scrollbar-color:rgba(63,195,255,.3) transparent}
+  .w .rs{position:absolute;right:2px;bottom:2px;width:14px;height:14px;cursor:nwse-resize;touch-action:none;
+    background:linear-gradient(135deg,transparent 50%,rgba(127,225,255,.55) 50%,transparent 62%,transparent 70%,rgba(127,225,255,.55) 70%,transparent 82%)}
+  .w .tam{position:absolute;right:20px;bottom:5px;font:9px var(--mono);letter-spacing:.12em;color:var(--cyan2);opacity:0;transition:opacity .2s;pointer-events:none}
+  .w.mexendo .tam{opacity:1}
+  body.booting .w{opacity:0;transform:translateY(14px) scale(.98)}
+
+  .muted{color:var(--dim);font-size:12px}
+  .row{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:4px 0;border-bottom:1px dashed rgba(90,190,255,.12)}
+  .row:last-child{border-bottom:0}
+  .row b{color:var(--cyan2);font-weight:600;text-align:right}
+  .big{font-size:40px;font-weight:300;color:var(--cyan2);line-height:1.1}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+
+  /* telemetria */
+  .gauges{display:grid;grid-template-columns:repeat(auto-fit,minmax(58px,1fr));gap:6px;padding-top:4px}
+  .gauge{text-align:center}
+  .gauge svg{width:100%;max-width:86px;aspect-ratio:1}
+  .gauge .v{font:700 13px var(--mono);fill:#e6f7ff}
+  .gauge .n{font:700 10px var(--mono);letter-spacing:.18em;color:var(--cyan2);margin-top:2px}
+  .gauge .s{font:9px var(--mono);color:var(--dim)}
+
+  /* serviços */
+  .svc{display:flex;align-items:center;gap:8px;font:11px var(--mono);padding:5px 0;border-bottom:1px dashed rgba(90,190,255,.12)}
+  .svc .nm{flex:1;color:var(--ink);font-family:"Segoe UI",sans-serif;font-size:12px}
+  .svc .st{font-weight:700;letter-spacing:.12em}
+  .svc .st::before{content:"● "}
+
+  /* canal */
+  .canal{display:flex;flex-direction:column;height:100%}
+  .canal .log{flex:1;overflow:auto;font-size:13px;line-height:1.45;padding-right:4px;scrollbar-width:thin}
+  .canal .log p{margin:0 0 8px}
+  .canal .log b{font:700 11px var(--mono);letter-spacing:.12em}
+  .canal .log .j b{color:var(--cyan2)} .canal .log .v b{color:var(--ok)}
+  .canal .log small{color:var(--dim);font:10px var(--mono);margin-left:6px}
+  .canal form{display:flex;gap:6px;margin-top:8px}
+  .canal input{flex:1;min-width:0;background:rgba(0,10,25,.6);border:1px solid rgba(63,195,255,.35);border-radius:9px;color:#e6f7ff;
+    padding:9px 10px;font:13px "Segoe UI",sans-serif;outline:0}
+  .canal input:focus{border-color:var(--cyan);box-shadow:0 0 10px rgba(63,195,255,.3)}
+  .canal button{border:1px solid var(--cyan);background:var(--cyan);color:#021226;border-radius:9px;padding:0 12px;font-weight:700}
+
+  /* notícias */
+  .news a{display:block;color:inherit;text-decoration:none;padding:7px 0;border-bottom:1px dashed rgba(90,190,255,.14)}
+  .news a:last-child{border-bottom:0}
+  .news a:hover .t{color:#fff}
+  .news .n{font:700 10px var(--mono);color:var(--cyan);margin-right:6px}
+  .news .t{font-size:13px;line-height:1.35;color:var(--ink)}
+  .news .f{font:10px var(--mono);color:var(--dim);margin-top:3px;letter-spacing:.05em}
+  .news .destaque .t{font-size:15px;font-weight:600;color:#e6f7ff}
+
+  /* atalhos */
+  .acoes{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:7px;padding-top:4px}
+  .acoes button{border:1px solid rgba(63,195,255,.35);background:rgba(63,195,255,.08);border-radius:9px;padding:10px 8px;
+    font:600 12px "Segoe UI",sans-serif;color:var(--cyan2);text-align:left}
+  .acoes button:hover{background:rgba(63,195,255,.22);color:#fff}
+  .acoes button span{display:block;font:9px var(--mono);color:var(--dim);letter-spacing:.1em;margin-top:3px}
+
+  .relogio-g{display:flex;flex-direction:column;justify-content:center;height:100%;text-align:center}
+  .relogio-g .h{font:200 clamp(40px,7vw,96px) "Segoe UI",sans-serif;color:#e6f7ff;text-shadow:0 0 24px rgba(63,195,255,.6);line-height:1}
+  .relogio-g .d{font:11px var(--mono);letter-spacing:.3em;color:var(--dim);margin-top:8px;text-transform:uppercase}
+
+  /* ---------- legenda + barra de comandos ---------- */
+  .caption{position:fixed;left:50%;bottom:calc(2.5vh + 66px);transform:translateX(-50%);z-index:5;
+    width:min(760px,44vw);text-align:center;font-size:20px;font-weight:600;line-height:1.35;pointer-events:none;
+    color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.95), 0 0 18px rgba(63,195,255,.35);min-height:2.7em}
+  #cmdbar{position:fixed;left:50%;bottom:2.5vh;transform:translateX(-50%);z-index:20;
+    width:min(760px,92vw);display:flex;gap:7px;align-items:center;padding:7px;border-radius:14px;
+    background:rgba(6,22,44,.78);border:1px solid rgba(63,195,255,.35);box-shadow:0 0 22px rgba(63,195,255,.18);backdrop-filter:blur(6px)}
+  #cmdbar input{flex:1;min-width:120px;background:transparent;border:0;outline:0;color:#e6f7ff;font:15px "Segoe UI",sans-serif;padding:8px 10px}
+  #cmdbar input::placeholder{color:#4f7aa3}
+  #cmdbar button{background:rgba(63,195,255,.12);color:var(--cyan2);border:1px solid rgba(63,195,255,.4);
+    border-radius:9px;padding:8px 11px;font:600 12px "Segoe UI",sans-serif;white-space:nowrap}
+  #cmdbar button:hover{background:rgba(63,195,255,.28);color:#fff}
+  #cmdbar button.main{background:var(--cyan);color:#021226;border-color:var(--cyan)}
+  #b-mic span{font-size:11px}
+  #cmdbar #b-mic.mudo{background:rgba(255,90,110,.22);border-color:var(--bad);color:#ffd0d6;box-shadow:0 0 14px rgba(255,90,110,.45)}
+  body.mic-mudo #status{color:#ffb3bd;text-shadow:0 0 14px rgba(255,90,110,.7)}
+  #cmdok{color:var(--ok);font-size:12px;min-width:64px;text-align:center}
+  @media (max-width:800px){ #cmdbar .opt{display:none} .caption{width:90vw;font-size:18px} }
+
+  /* ---------- personalizar ---------- */
+  #pers{position:fixed;top:0;right:0;bottom:0;width:min(380px,96vw);z-index:40;padding:18px 16px;overflow:auto;
+    background:rgba(3,14,32,.96);border-left:1px solid rgba(63,195,255,.35);box-shadow:-10px 0 40px rgba(0,0,0,.6);
+    transform:translateX(105%);transition:transform .35s cubic-bezier(.2,.8,.2,1);font-family:var(--mono)}
+  #pers.on{transform:none}
+  #pers h2{font:700 13px var(--mono);letter-spacing:.3em;color:var(--cyan2);display:flex;justify-content:space-between;align-items:center}
+  #pers label.cap{display:block;font-size:10px;letter-spacing:.2em;color:var(--dim);margin:16px 0 6px}
+  #pers .linha{display:flex;gap:6px}
+  #pers input[type=text]{flex:1;background:rgba(0,10,25,.7);border:1px solid rgba(63,195,255,.35);border-radius:8px;color:#e6f7ff;padding:8px 10px;font:13px var(--mono);outline:0}
+  #pers .btn{border:1px solid rgba(63,195,255,.45);border-radius:8px;padding:7px 10px;font:700 10px var(--mono);letter-spacing:.14em;color:var(--cyan2)}
+  #pers .btn:hover{background:rgba(63,195,255,.2)}
+  #pers .caixa{border:1px solid rgba(63,195,255,.22);border-radius:10px;padding:10px;margin-top:10px;background:rgba(63,195,255,.04)}
+  #pers .caixa .linha{align-items:center;justify-content:space-between}
+  #pers .caixa p{font-size:11px;color:var(--dim);margin-top:3px;font-family:"Segoe UI",sans-serif}
+  .item{display:flex;gap:10px;align-items:flex-start;border:1px solid rgba(63,195,255,.2);border-radius:9px;padding:9px 10px;margin-top:7px;cursor:pointer}
+  .item:hover{border-color:rgba(63,195,255,.5)}
+  .item.on{border-color:var(--cyan);background:rgba(63,195,255,.1)}
+  .item .ck{width:16px;height:16px;border:1px solid var(--cyan);border-radius:4px;flex:none;margin-top:1px;display:grid;place-items:center;font-size:11px;color:#021226}
+  .item.on .ck{background:var(--cyan)} .item.on .ck::after{content:"✓"}
+  .item .tx{flex:1;min-width:0}
+  .item .tx b{display:block;font:700 12px var(--mono);color:#e6f7ff}
+  .item .tx span{display:block;font:11px "Segoe UI",sans-serif;color:var(--dim);margin-top:2px}
+  .item .tag{font:9px var(--mono);color:var(--dim);letter-spacing:.1em;white-space:nowrap}
+  .sub{margin-left:18px}
+
+  /* ---------- inicialização (boot) ---------- */
+  #boot{position:fixed;inset:0;z-index:50;display:none;place-items:center;
+    background:radial-gradient(ellipse at center, rgba(4,20,48,.92), rgba(1,4,12,.98));}
+  #boot.on{display:grid}
+  #boot .box{width:min(560px,86vw);font-family:var(--mono);color:var(--cyan2)}
+  #boot .title{font:600 13px "Segoe UI",sans-serif;letter-spacing:.6em;text-align:center;margin-bottom:22px;text-shadow:0 0 14px var(--cyan)}
+  #boot .big{font:200 clamp(26px,7vw,64px) "Segoe UI",sans-serif;letter-spacing:.3em;white-space:nowrap;text-align:center;margin:6px 0 26px;
+    color:#e6f7ff;text-shadow:0 0 24px var(--cyan), 0 0 60px rgba(63,195,255,.5);opacity:0;transform:scale(.92);transition:opacity .8s, transform .8s}
+  #boot .big.show{opacity:1;transform:scale(1)}
+  #boot .lines{font-size:13px;line-height:1.9;min-height:11.5em}
+  #boot .lines div{opacity:0;transform:translateX(-8px);transition:all .25s}
+  #boot .lines div.show{opacity:1;transform:none}
+  #boot .lines b{float:right;color:var(--ok);text-shadow:0 0 8px #3dff8f}
+  #boot .bar{height:4px;margin-top:18px;background:rgba(63,195,255,.15);border-radius:2px;overflow:hidden}
+  #boot .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan),#e6f7ff);box-shadow:0 0 12px var(--cyan);transition:width .2s linear}
+  #boot .pct{text-align:right;font-size:11px;color:var(--dim);margin-top:6px;letter-spacing:.2em}
+  #boot .scan{position:absolute;left:0;right:0;height:2px;top:0;background:linear-gradient(90deg,transparent,rgba(127,225,255,.8),transparent);animation:scan 1.6s linear infinite}
+  @keyframes scan{from{top:0}to{top:100%}}
+  #boot.out{animation:bootout .9s forwards}
+  @keyframes bootout{to{opacity:0;filter:blur(6px)}}
+
+  /* ---------- aprovação na tela ---------- */
+  #aprov{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:45;width:min(620px,94vw);display:none;
+    background:rgba(18,10,4,.94);border:1px solid var(--warn);border-radius:14px;padding:16px 18px;
+    box-shadow:0 0 40px rgba(255,207,107,.35);animation:pulsa 1.4s ease-in-out infinite;font-family:"Segoe UI",sans-serif}
+  #aprov.on{display:block}
+  #aprov h3{font:600 11px var(--mono);letter-spacing:.22em;color:var(--warn);margin-bottom:8px}
+  #aprov .ft{font-size:15px;color:#fff;font-weight:600}
+  #aprov pre{white-space:pre-wrap;word-break:break-word;max-height:38vh;overflow:auto;margin:10px 0 12px;padding:10px;border-radius:8px;
+    background:rgba(0,0,0,.45);font:12px var(--mono);color:#ffe9c2}
+  #aprov .bts{display:flex;gap:8px;flex-wrap:wrap}
+  #aprov button{flex:1;min-width:120px;padding:10px;border-radius:9px;border:1px solid;font:600 13px "Segoe UI",sans-serif;cursor:pointer;background:transparent}
+  #aprov .sim{border-color:var(--ok);color:var(--ok)} #aprov .sim:hover{background:rgba(125,255,176,.15)}
+  #aprov .sempre{border-color:var(--cyan);color:var(--cyan2)} #aprov .sempre:hover{background:rgba(63,195,255,.15)}
+  #aprov .nao{border-color:var(--bad);color:var(--bad)} #aprov .nao:hover{background:rgba(255,122,138,.15)}
+  #aprov .mais{font:10px var(--mono);color:var(--dim);margin-top:8px}
+  @keyframes pulsa{50%{box-shadow:0 0 70px rgba(255,207,107,.55)}}
+  /* ---------- navegador do Jarvis ---------- */
+  .abas-nav{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:4px}
+  .abas-nav button{font:10px var(--mono);padding:3px 7px;background:rgba(63,195,255,.06);border:1px solid rgba(63,195,255,.25);color:#9fdcff;border-radius:4px;cursor:pointer;max-width:200px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .abas-nav button.on{background:rgba(63,195,255,.25);color:#fff}
+  .sis button{font:10px var(--mono);padding:2px 8px;background:rgba(63,195,255,.08);border:1px solid rgba(63,195,255,.3);color:#bfe9ff;border-radius:4px;cursor:pointer}
+  .nav{display:flex;flex-direction:column;height:100%;gap:6px}
+  .nav .bar{display:flex;gap:4px}
+  .nav .bar button{background:rgba(63,195,255,.1);border:1px solid rgba(90,190,255,.3);color:var(--cyan2);border-radius:6px;padding:3px 8px;cursor:pointer}
+  .nav .bar button:hover{background:rgba(63,195,255,.25);color:#fff}
+  .nav .bar input{flex:1;min-width:0;background:rgba(0,10,30,.6);border:1px solid rgba(90,190,255,.3);color:#e6f7ff;border-radius:6px;padding:3px 8px;font:12px var(--mono)}
+  .nav .vista{flex:1;min-height:0;overflow:auto;border-radius:8px;background:#000;border:1px solid rgba(90,190,255,.2);position:relative}
+  .nav .vista img{display:block;width:100%;cursor:text;user-select:none;-webkit-user-drag:none}
+  .nav .vista .tecl{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
+  .nav .vista:focus-within{outline:2px solid var(--cyan);outline-offset:-2px;box-shadow:0 0 14px rgba(63,195,255,.35)}
+  .nav .vista:focus-within:after{content:"⌨ DIGITANDO NA PÁGINA";position:absolute;top:6px;right:8px;font:9px var(--mono);letter-spacing:.12em;color:#001018;background:var(--cyan);padding:2px 6px;border-radius:3px}
+  .nav .vista .vazio{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font:12px var(--mono);text-align:center;padding:12px}
+  .nav .tit{font:10px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .passos p{margin:0 0 6px;font-size:12px;padding-left:16px;position:relative}
+  .passos p:before{content:"✓";position:absolute;left:0;color:var(--ok)}
+  .passos p.atual:before{content:"▸";color:var(--warn);animation:pisca 1s infinite}
+  @keyframes pisca{50%{opacity:.2}}
+</style>
+</head>
+<body>
+<canvas id="orb"></canvas>
+
+<div id="topo">
+  <div class="marca"><img src="logo.png" alt="" onerror="this.style.display='none'"><b>JARVIS</b><span id="nome-tela">CENTRO DE COMANDO</span></div>
+  <div id="abas"></div>
+  <div class="chips">
+    <span id="chip-sis" class="so-largo"><i></i>SISTEMA ONLINE</span>
+    <span id="chip-voz" class="so-largo"><i></i>VOZ</span>
+    <span id="chip-claude" class="so-largo"><i></i>CLAUDE</span>
+    <span id="relogio-topo">--:--:--</span>
+  </div>
+  <button class="ico" id="b-nova" title="Abrir uma tela nova (para outro monitor)">＋</button>
+  <button class="ico" id="b-pers" title="Personalizar esta tela">⚙</button>
+  <button class="ico" id="b-cheia" title="Tela cheia (F11)">⛶</button>
+</div>
+
+<div id="status-box"><div id="status">AGUARDANDO</div><div id="status-sub"></div></div>
+<div id="widgets"></div>
+
+<aside id="pers">
+  <h2>PERSONALIZAR TELA <button class="ico" id="pers-x">×</button></h2>
+  <label class="cap">NOME DA TELA</label>
+  <div class="linha"><input type="text" id="pers-nome" maxlength="40"><button class="btn" id="pers-padrao" title="Volta esta tela ao layout padrão">PADRÃO</button></div>
+  <div class="caixa"><div class="linha"><div><b style="font-size:12px;color:#e6f7ff">Posição das peças</b>
+    <p>Redistribui todas as peças nas duas laterais (ou em coluna, no monitor em pé).</p></div>
+    <button class="btn" id="pers-reorg">REORGANIZAR</button></div></div>
+  <label class="cap">PEÇAS DESTA TELA</label>
+  <div id="pers-lista"></div>
+  <label class="cap">DICAS</label>
+  <p class="muted" style="font-family:'Segoe UI',sans-serif;line-height:1.5">Arraste pelo título, mude o tamanho pelo canto de baixo e feche no ×.
+    O botão ＋ abre outra tela: arraste a janela para o outro monitor e aperte ⛶. Cada tela guarda o próprio layout.</p>
+</aside>
+
+<div id="boot"><div class="scan"></div><div class="box">
+  <div class="title" id="boot-titulo">JARVIS · INICIALIZAÇÃO</div>
+  <div class="big" id="boot-big">J.A.R.V.I.S.</div>
+  <div class="lines" id="boot-lines"></div>
+  <div class="bar"><i id="boot-bar"></i></div>
+  <div class="pct" id="boot-pct">0%</div>
+</div></div>
+
+<div id="aprov" role="alertdialog" aria-live="assertive">
+  <h3>⚠ O JARVIS PEDE SUA APROVAÇÃO</h3>
+  <div class="ft" id="aprov-ft"></div>
+  <pre id="aprov-det"></pre>
+  <div class="bts"><button class="sim" id="aprov-sim">✔ Permitir</button><button class="sempre" id="aprov-sempre" title="Permite esta ferramenta até o Jarvis reiniciar">Permitir sempre (esta sessão)</button><button class="nao" id="aprov-nao">✖ Negar</button></div>
+  <div class="mais" id="aprov-mais"></div>
+</div>
+<div class="caption" id="caption"></div>
+<form id="cmdbar" autocomplete="off">
+  <button type="button" id="b-mic" title="Ligar / desligar o microfone do Jarvis">🎙 <span>Mic ligado</span></button>
+  <button type="button" data-cmd="__ativar__" title="Faz o papel das 2 palmas + senha">⏻ Ativar</button>
+  <input id="cmdtxt" maxlength="500" placeholder="Digite um comando ou pergunta para o Jarvis…">
+  <button type="submit" class="main">Enviar</button>
+  <button type="button" data-cmd="tocar música" title="Tocar a música de abertura">▶</button>
+  <button type="button" data-cmd="desligar música" title="Parar a música">■</button>
+  <button type="button" class="opt" data-cmd="entrar em modo de espera">Espera</button>
+  <span id="cmdok"></span>
+</form>
+
+<script>
+"use strict";
+// =====================================================================
+//  Estado vindo do processo de voz (jarvis_claude.py → /estado)
+// =====================================================================
+let S = {status:"aguardando", nivel:0};
+const LABEL = {aguardando:"AGUARDANDO", ouvindo:"OUVINDO", pensando:"PENSANDO", falando:"FALANDO",
+  offline:"TELA SEM SERVIDOR", desligada:"VOZ DESLIGADA", espera:"EM ESPERA",
+  senha:"DIGA A SENHA DE ATIVAÇÃO", boot:"INICIALIZANDO", mudo:"MICROFONE DESLIGADO"};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let CLIMA = null;
+
+// =====================================================================
+//  Peças (widgets)
+// =====================================================================
+const NEWS_PADRAO = ["Mercado imobiliário","Região","Juros e financiamento","Tecnologia e IA"];
+const DEFS = {
+  orbe:      {t:"Orbe de voz", d:"Animação central sincronizada com a voz e a música", tag:"VOZ · ESSENCIAL", painel:false},
+  canal:     {t:"Jarvis · canal ativo", d:"Conversa por texto com histórico", tag:"VOZ.CANAL"},
+  tele:      {t:"Sistema · telemetria", d:"CPU, memória, disco e rede em tempo real", tag:"TEMPO REAL"},
+  nucleo:    {t:"Núcleo · serviços", d:"Voz, microfone, Claude, música, latência e sessão", tag:"OPERACIONAL"},
+  clima:     {t:"Clima", d:"Tempo agora e previsão do dia", tag:"OPEN-METEO"},
+  atencao:   {t:"Pedem sua atenção", d:"Pedidos nas caixas de entrada das salas", tag:"ESCRITÓRIO"},
+  entregas:  {t:"Últimas entregas", d:"Arquivos mais recentes das salas do escritório", tag:"ESCRITÓRIO"},
+  transcricao:{t:"Transcrição", d:"Sua última fala e a resposta do Jarvis", tag:"VOICE.TRANSCRIPT"},
+  relogio:   {t:"Relógio", d:"Hora e data grandes (bom para monitor em pé)", tag:"HORA"},
+  atalhos:   {t:"Atalhos", d:"Comandos do Jarvis com um clique", tag:"AÇÕES"},
+  navegador: {t:"Navegador do Jarvis", d:"O navegador próprio do Jarvis, ao vivo: clique, digite e navegue", tag:"WEB · AO VIVO"},
+  trabalho:  {t:"Jarvis trabalhando", d:"Passo a passo do que o Jarvis está executando agora", tag:"EXECUÇÃO"},
+  escritorio:{t:"Escritório virtual", d:"Salas, agentes e skills do escritório virtual (o mesmo do Habblaud)", tag:"HABBLAUD · AO VIVO"},
+  uso:       {t:"Uso do Claude", d:"Quanto o Claude foi usado: últimas 5 h, hoje e 7 dias (estimativa local)", tag:"ASSINATURA"},
+  processos: {t:"Máquina · processos e dicas", d:"Programas que mais usam memória, bateria e o que fazer", tag:"SOLUÇÕES"},
+  webcam:    {t:"Visão · webcam", d:"Foto da webcam, rostos reconhecidos e produtos", tag:"UNIFACE"},
+  ideias:    {t:"Ideias de conteúdo do dia", d:"A sala de Marketing transforma as notícias do dia em ideias de post", tag:"MARKETING · DIÁRIO"},
+  sistemas:  {t:"Sistemas da imobiliária", d:"CRM, site, portais e outros: abrir no navegador do Jarvis ou em janela própria", tag:"ABAS"},
+};
+// sistemas da imobiliária (abrem em abas do navegador do Jarvis; os logins ficam salvos no PC)
+// a lista vem da configuração local do PC (JARVIS_SISTEMAS em voz/config.local.env), pelo /estado
+let SISTEMAS = [];
+function sistemasCfg(){ const l = (S.cfg && Array.isArray(S.cfg.sistemas)) ? S.cfg.sistemas : [];
+  return l.filter(x => Array.isArray(x) && x.length === 2 && /^https?:\/\//.test(String(x[1]))).map(x => [String(x[0]).slice(0,40), String(x[1])]); }
+function newsCats(){ return (S.noticias && Object.keys(S.noticias).length) ? Object.keys(S.noticias) : NEWS_PADRAO; }
+function defOf(id){
+  if (id.startsWith("n:")) return {t:"Radar · " + id.slice(2), d:"Card independente de notícias", tag:"NOTÍCIAS"};
+  return DEFS[id];
+}
+
+// Telas prontas (posições em fração da janela: x, y, largura, altura)
+const PRESETS = {
+  centro: {titulo:"Centro de Comando", w:{
+    orbe:{on:1}, clima:{on:1,x:.015,y:.12,w:.2,h:.2}, tele:{on:1,x:.015,y:.34,w:.2,h:.25},
+    canal:{on:1,x:.015,y:.61,w:.25,h:.26}, escritorio:{on:1,x:.785,y:.12,w:.2,h:.3},
+    nucleo:{on:1,x:.785,y:.44,w:.2,h:.25}, atencao:{on:1,x:.785,y:.71,w:.2,h:.17}}},
+  noticias: {titulo:"Radar de Notícias", w:{orbe:{on:1}, relogio:{on:0},
+    "n:0":{on:1,x:.015,y:.12,w:.3,h:.37}, "n:1":{on:1,x:.015,y:.51,w:.3,h:.36},
+    "n:2":{on:1,x:.685,y:.12,w:.3,h:.37}, "n:3":{on:1,x:.685,y:.51,w:.3,h:.36}, ideias:{on:1,x:.33,y:.56,w:.34,h:.32}}},
+  nucleo: {titulo:"Núcleo do Sistema", w:{orbe:{on:1}, tele:{on:1,x:.015,y:.12,w:.28,h:.3},
+    processos:{on:1,x:.015,y:.44,w:.28,h:.44}, nucleo:{on:1,x:.705,y:.12,w:.28,h:.3}, uso:{on:1,x:.705,y:.44,w:.28,h:.22},
+    canal:{on:1,x:.705,y:.68,w:.28,h:.2}}},
+  escritorio: {titulo:"Escritório", w:{orbe:{on:0}, relogio:{on:1,x:.36,y:.13,w:.28,h:.24},
+    atencao:{on:1,x:.015,y:.12,w:.3,h:.36}, entregas:{on:1,x:.015,y:.5,w:.3,h:.37},
+    clima:{on:1,x:.685,y:.12,w:.3,h:.24}, atalhos:{on:1,x:.685,y:.38,w:.3,h:.3}, escritorio:{on:1,x:.33,y:.39,w:.34,h:.49}}},
+  web: {titulo:"Navegador", w:{orbe:{on:0}, navegador:{on:1,x:.015,y:.12,w:.66,h:.76},
+    sistemas:{on:1,x:.69,y:.12,w:.295,h:.25}, trabalho:{on:1,x:.69,y:.39,w:.295,h:.22}, canal:{on:1,x:.69,y:.63,w:.295,h:.25}}},
+  visao: {titulo:"Visão", w:{orbe:{on:0}, webcam:{on:1,x:.015,y:.12,w:.55,h:.76},
+    trabalho:{on:1,x:.58,y:.12,w:.405,h:.3}, canal:{on:1,x:.58,y:.44,w:.405,h:.44}}},
+};
+// janela solta de uma aba do navegador (para arrastar a outro monitor): ?solo=nav&aba=2
+const SOLO = new URLSearchParams(location.search).get("solo") === "nav";
+const SOLO_ABA = (new URLSearchParams(location.search).get("aba") || "1").replace(/\D/g,"").slice(0,3) || "1";
+
+// ---------- telas salvas ----------
+const CHAVE = "jarvis.telas.v2";
+function lerTelas(){ try { return JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch(e){ return {}; } }
+function gravarTelas(t){ localStorage.setItem(CHAVE, JSON.stringify(t)); }
+function presetDe(id){ return PRESETS[id] || PRESETS.centro; }
+function novaTelaDe(id, base){
+  const p = presetDe(base || id);
+  const w = {};
+  for (const [k,v] of Object.entries(p.w)){
+    // "n:0".."n:3" = 1ª..4ª categoria de notícia
+    const key = k.startsWith("n:") && /^\d+$/.test(k.slice(2)) ? "n:" + (newsCats()[+k.slice(2)] || NEWS_PADRAO[+k.slice(2)]) : k;
+    w[key] = {...v};
+  }
+  return {titulo: PRESETS[id] ? p.titulo : "Tela " + id.replace(/^tela-/,""), base: PRESETS[base||id] ? (base||id) : "centro", w};
+}
+const params = new URLSearchParams(location.search);
+let TELA_ID = (params.get("tela") || "centro").slice(0,40);
+let TELAS = lerTelas();
+(function migrarPecas(){
+  let mudou = false;
+  for (const [id, t] of Object.entries(TELAS)){
+    const p = PRESETS[id]; if (!p || !t.w) continue;
+    if (["escritorio","uso","processos","sistemas","webcam","ideias"].some(k => p.w[k] && !t.w[k])){
+      // peça nova numa tela salva: volta as peças desta tela para o desenho novo (as extras ficam onde estão)
+      for (const [k, v] of Object.entries(p.w)) t.w[k] = {...v};
+      for (const k of Object.keys(t.w)) if (!p.w[k] && ["entregas","transcricao","atencao"].includes(k) && id !== "escritorio") t.w[k].on = 0;
+      mudou = true;
+    }
+  }
+  if (mudou) gravarTelas(TELAS);
+})();
+if (SOLO){ TELA_ID = "janela-nav-" + SOLO_ABA; TELAS[TELA_ID] = {titulo:"Navegador · aba " + SOLO_ABA, base:"web",
+  w:{orbe:{on:0}, navegador:{on:1,x:0,y:.07,w:1,h:.93}}}; }
+function tela(){ if (!TELAS[TELA_ID]){ TELAS[TELA_ID] = novaTelaDe(TELA_ID, params.get("base")); gravarTelas(TELAS);} return TELAS[TELA_ID]; }
+function salvar(){ if (SOLO) return; TELAS ={...lerTelas(), [TELA_ID]: tela()}; gravarTelas(TELAS); }
+
+// ---------- abas ----------
+function renderAbas(){
+  const ids = [...Object.keys(PRESETS), ...Object.keys(lerTelas()).filter(k => !PRESETS[k])];
+  document.getElementById("abas").innerHTML = ids.map(id => {
+    const t = (lerTelas()[id] || presetDe(id)).titulo || id;
+    return `<button data-tela="${esc(id)}" class="${id===TELA_ID?"on":""}">${esc(t)}</button>`;
+  }).join("");
+  document.querySelectorAll("#abas button").forEach(b => b.onclick = () => trocarTela(b.dataset.tela));
+  document.getElementById("nome-tela").textContent = tela().titulo.toUpperCase();
+  document.title = "Jarvis · " + tela().titulo;
+}
+function trocarTela(id){
+  TELA_ID = id; history.replaceState(null, "", "?tela=" + encodeURIComponent(id));
+  renderTudo();
+}
+
+// =====================================================================
+//  Montagem dos widgets
+// =====================================================================
+const box = document.getElementById("widgets");
+const cache = {};   // id → última "chave" renderizada (só redesenha quando os dados mudam)
+
+function px(f, total){ return Math.round(f * total); }
+function renderTudo(){
+  box.innerHTML = ""; for (const k in cache) delete cache[k];
+  const t = tela();
+  document.body.classList.toggle("sem-orbe", !(t.w.orbe && t.w.orbe.on));
+  for (const [id, cfg] of Object.entries(t.w)){
+    if (!cfg.on || id === "orbe" || !defOf(id)) continue;
+    criarWidget(id, cfg);
+  }
+  renderAbas(); renderPers(); atualizarWidgets(true);
+}
+
+function criarWidget(id, cfg){
+  const d = defOf(id);
+  const el = document.createElement("section");
+  el.className = "w"; el.dataset.id = id;
+  el.innerHTML = `<div class="hd"><span class="pt"></span><span class="tt">${esc(d.t)}</span><span class="tg">${esc(d.tag)}</span>
+    <button class="x" title="Fechar">×</button></div><div class="bd"></div><div class="rs" title="Mudar tamanho"></div><span class="tam"></span>`;
+  posicionar(el, cfg);
+  el.querySelector(".x").onclick = () => { tela().w[id].on = 0; salvar(); renderTudo(); };
+  arrastar(el, el.querySelector(".hd"), "mover");
+  arrastar(el, el.querySelector(".rs"), "tamanho");
+  el.addEventListener("pointerdown", () => { document.querySelectorAll(".w.ativo").forEach(o => o.classList.remove("ativo")); el.classList.add("ativo"); });
+  if (id === "canal") montarCanal(el);
+  if (id === "atalhos") montarAtalhos(el);
+  if (id === "navegador") montarNavegador(el);
+  if (id === "sistemas") montarSistemas(el);
+  if (id === "webcam") montarWebcam(el);
+  box.appendChild(el);
+}
+function posicionar(el, c){
+  const W = innerWidth, H = innerHeight;
+  const w = Math.max(200, px(c.w ?? .22, W)), h = Math.max(120, px(c.h ?? .25, H));
+  const x = Math.min(Math.max(0, px(c.x ?? .02, W)), W - w), y = Math.min(Math.max(56, px(c.y ?? .12, H)), H - h);
+  Object.assign(el.style, {left:x+"px", top:y+"px", width:w+"px", height:h+"px"});
+}
+addEventListener("resize", () => document.querySelectorAll(".w").forEach(el => posicionar(el, tela().w[el.dataset.id])));
+
+function formato(w, h){
+  const r = w / h;
+  return (r > 2.1 ? "PANORÂMICO" : r > 1.2 ? "HORIZONTAL" : r < .8 ? "VERTICAL" : "QUADRADO") + ` · ${w}×${h}`;
+}
+function arrastar(el, alca, modo){
+  alca.addEventListener("pointerdown", ev => {
+    if (ev.target.closest("button")) return;
+    ev.preventDefault(); alca.setPointerCapture(ev.pointerId);
+    const r0 = el.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY, G = 8;
+    el.classList.add("mexendo");
+    const move = e => {
+      const dx = e.clientX - x0, dy = e.clientY - y0;
+      if (modo === "mover"){
+        const x = Math.round(Math.min(Math.max(0, r0.left + dx), innerWidth - r0.width) / G) * G;
+        const y = Math.round(Math.min(Math.max(56, r0.top + dy), innerHeight - 40) / G) * G;
+        el.style.left = x + "px"; el.style.top = y + "px";
+      } else {
+        const w = Math.round(Math.max(200, Math.min(innerWidth - r0.left, r0.width + dx)) / G) * G;
+        const h = Math.round(Math.max(120, Math.min(innerHeight - r0.top, r0.height + dy)) / G) * G;
+        el.style.width = w + "px"; el.style.height = h + "px";
+      }
+      const r = el.getBoundingClientRect();
+      el.querySelector(".tam").textContent = formato(Math.round(r.width), Math.round(r.height));
+    };
+    const up = () => {
+      alca.removeEventListener("pointermove", move); alca.removeEventListener("pointerup", up);
+      el.classList.remove("mexendo");
+      const r = el.getBoundingClientRect(), c = tela().w[el.dataset.id];
+      Object.assign(c, {x:r.left/innerWidth, y:r.top/innerHeight, w:r.width/innerWidth, h:r.height/innerHeight});
+      salvar();
+    };
+    alca.addEventListener("pointermove", move); alca.addEventListener("pointerup", up);
+  });
+}
+
+// Reorganizar: duas laterais (paisagem) ou uma coluna (monitor em pé), deixando o centro para a orbe
+function reorganizar(){
+  const t = tela(), ids = Object.keys(t.w).filter(id => id !== "orbe" && t.w[id].on && defOf(id));
+  const topo = .12, base = .88, gap = .015;
+  if (innerHeight > innerWidth){
+    const n = ids.length || 1, h = (base - topo - gap*(n-1)) / n;
+    ids.forEach((id,i) => Object.assign(t.w[id], {x:.04, w:.92, y: topo + i*(h+gap), h}));
+  } else {
+    const esq = ids.filter((_,i) => i%2===0), dir = ids.filter((_,i) => i%2===1);
+    for (const [col, x] of [[esq,.015],[dir,.735]]){
+      const n = col.length || 1, h = (base - topo - gap*(n-1)) / n;
+      col.forEach((id,i) => Object.assign(t.w[id], {x, w:.25, y: topo + i*(h+gap), h}));
+    }
+  }
+  salvar(); renderTudo();
+}
+
+// =====================================================================
+//  Conteúdo de cada widget
+// =====================================================================
+function corPct(v){ return v >= 90 ? "var(--bad)" : v >= 75 ? "var(--warn)" : "var(--cyan)"; }
+function gauge(nome, v, sub){
+  const R = 34, C = 2*Math.PI*R, f = Math.max(0, Math.min(100, v||0));
+  return `<div class="gauge"><svg viewBox="0 0 86 86"><circle cx="43" cy="43" r="${R}" fill="none" stroke="rgba(63,195,255,.14)" stroke-width="6"/>
+    <circle cx="43" cy="43" r="${R}" fill="none" stroke="${corPct(f)}" stroke-width="6" stroke-linecap="round"
+      stroke-dasharray="${(C*f/100).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 43 43)" style="filter:drop-shadow(0 0 4px ${corPct(f)})"/>
+    <text x="43" y="48" text-anchor="middle" class="v">${f}%</text></svg>
+    <div class="n">${nome}</div><div class="s">${esc(sub)}</div></div>`;
+}
+function svc(nome, ok, txt){ return `<div class="svc"><span class="nm">${esc(nome)}</span><span class="st ${ok===true?"ok":ok===false?"bad":"warn"}">${esc(txt)}</span></div>`; }
+
+const RENDER = {
+  tele(){
+    const t = S.tele; if (!t) return ['', '<div class="muted">Aguardando a telemetria do Jarvis…</div>'];
+    const net = t.net_kbs >= 1024 ? (t.net_kbs/1024).toFixed(1) + " MB/s" : t.net_kbs + " KB/s";
+    return [JSON.stringify(t), `<div class="gauges">${gauge("CPU", t.cpu, "processador")}${gauge("RAM", t.ram, t.ram_usado+" de "+t.ram_total+" GB")}
+      ${gauge("DISCO", t.disco, t.disco_livre+" GB livres")}${gauge("REDE", Math.min(100, Math.round(t.net_kbs/50)), net)}</div>
+      <div class="muted" style="margin-top:8px;font-family:var(--mono);font-size:10px">${t.cpu>=90||t.ram>=90?'<span class="warn">⚠ máquina no limite: fechar abas deixa o Jarvis mais rápido</span>':'leitura '+esc(t.hora)}</div>`];
+  },
+  nucleo(){
+    const on = S.voz_online !== false, k = [on, S.status, S.claude, S.mic, S.musica>0, S.latencia, S.modelo, S.modo, S.turnos].join("|");
+    const cl = S.claude || "—";
+    return [k, svc("Processo de voz", on, on ? "ATIVO" : "DESLIGADO")
+      + svc("Reconhecimento de voz", on, on ? (S.status==="ouvindo"?"OUVINDO":"PRONTO") : "—")
+      + svc("Microfone", S.mic_mudo ? false : (on && !!S.mic), S.mic_mudo ? "MUDO" : (S.mic || "—"))
+      + svc("Claude Code", cl==="online" ? true : cl==="aquecendo" ? null : false, cl.toUpperCase())
+      + svc("Música de abertura", (S.musica||0) > 0.002 ? true : null, (S.musica||0) > 0.002 ? "TOCANDO" : "PARADA")
+      + `<div class="row" style="margin-top:6px"><span>última resposta</span><b>${S.latencia!=null ? String(S.latencia).replace(".",",")+" s" : "—"}</b></div>
+         <div class="row"><span>modelo · modo</span><b>${esc(S.modelo||"—")} · ${esc(S.modo||"—")}</b></div>
+         <div class="row"><span>trocas nesta conversa</span><b>${S.turnos||0}</b></div>`];
+  },
+  clima(){
+    if (!CLIMA) return ['', '<div class="muted">carregando…</div>'];
+    const c = CLIMA;
+    return [JSON.stringify(c), `<div class="big">${c.temp}°</div><div class="muted">${esc(((S.cfg && S.cfg.cidade) ? S.cfg.cidade + " · " : "") + c.desc)}</div>
+      <div class="row" style="margin-top:8px"><span>mín / máx</span><b>${c.min}° / ${c.max}°</b></div>
+      <div class="row"><span>chance de chuva</span><b>${c.chuva}%</b></div>`];
+  },
+  atencao(){
+    const l = S.caixas; if (!l) return ['', '<div class="muted">lendo caixas de entrada…</div>'];
+    if (!l.length) return ['0', '<div class="muted">Nenhum pedido pendente. 👌</div>'];
+    const tot = l.reduce((a,c) => a + c.n, 0);
+    return [JSON.stringify(l), `<div class="muted" style="margin-bottom:4px">${tot} pedido(s) em ${l.length} sala(s)</div>` +
+      l.map(c => `<div class="row"><span>${esc(c.sala)}</span><b>${c.n}</b></div>`).join("")];
+  },
+  entregas(){
+    const l = S.entregas; if (!l) return ['', '<div class="muted">lendo entregas…</div>'];
+    return [JSON.stringify(l), l.map(e => `<div class="row" style="display:block"><b style="display:block;text-align:left;font-size:12px">${esc(e.nome.replace(/^\d{4}-\d{2}-\d{2}-/,"").replace(/-/g," "))}</b>
+      <span class="muted" style="font-family:var(--mono);font-size:10px">${esc(e.sala)} · ${esc(e.quando)}</span></div>`).join("")];
+  },
+  transcricao(){
+    return [String(S.voce)+"|"+String(S.resposta), `<div class="muted" style="font-family:var(--mono);font-size:10px;letter-spacing:.15em">VOCÊ</div>
+      <div style="margin:4px 0 10px">${esc(S.voce || "—")}</div>
+      <div class="muted" style="font-family:var(--mono);font-size:10px;letter-spacing:.15em">JARVIS</div>
+      <div style="margin-top:4px;color:#e6f7ff">${esc(S.resposta || "—")}</div>`];
+  },
+  trabalho(){
+    const atual = S.status === "pensando", l = (atual ? S.passos : S.passos_ultimos) || [];
+    const k = [atual, S.passo, JSON.stringify(l), S.latencia].join("|");
+    if (!atual && !l.length) return [k, '<div class="muted">Nada em execução. Peça algo por voz ou pelo canal e o passo a passo aparece aqui.</div>'];
+    return [k, `<div class="muted" style="font-family:var(--mono);font-size:10px;letter-spacing:.15em;margin-bottom:8px">${atual ? "EM EXECUÇÃO" : "ÚLTIMA TAREFA · " + (S.latencia!=null ? String(S.latencia).replace(".",",")+" s" : "")}</div>
+      <div class="passos">${l.map((p,i) => `<p class="${atual && i===l.length-1 ? "atual" : ""}">${esc(p)}</p>`).join("")}
+      ${atual && !l.length ? `<p class="atual">${esc(S.passo || "Entendendo o pedido")}</p>` : ""}</div>`];
+  },
+  escritorio(){
+    const e = S.escritorio; if (!e) return ['', '<div class="muted">Lendo o escritório…</div>'];
+    const k = JSON.stringify(e) + (S.caixas ? S.caixas.length : "");
+    const kpi = (v, n) => `<div style="flex:1;text-align:center"><div class="big" style="font-size:30px">${v}</div><div class="muted" style="font-family:var(--mono);font-size:9px;letter-spacing:.15em">${n}</div></div>`;
+    return [k, `<div style="display:flex;gap:6px;margin-bottom:8px">${kpi(e.salas,"SALAS")}${kpi(e.agentes,"AGENTES")}${kpi(e.skills,"SKILLS")}${kpi(e.entregas_hoje,"ENTREGAS HOJE")}</div>` +
+      e.lista.map(s => `<div class="row" title="${esc((s.nomes||[]).join(", "))}"><span>${esc(s.sala)}</span><b>${s.agentes} ag.${s.caixa ? ` · <span class="warn">${s.caixa} pedido${s.caixa>1?"s":""}</span>` : ""}</b></div>`).join("") +
+      `<div class="muted" style="font-family:var(--mono);font-size:9px;margin-top:6px">ATUALIZADO ${esc(e.hora)} · A CADA 2 MIN</div>`];
+  },
+  ideias(){
+    const l = S.ideias, st = S.ideias_status;
+    if (!l || !l.length) return [String(st), `<div class="muted">${st === "gerando" ? "A sala de Marketing está lendo as notícias de hoje e montando as ideias… (1 a 3 min)"
+      : st === "falhou" ? "Não consegui gerar as ideias hoje; tento de novo amanhã. Peça ao Jarvis: \"me dá ideias de post com as notícias de hoje\"."
+      : "As ideias do dia aparecem aqui depois das 7h, quando o Radar tiver as notícias."}</div>`];
+    return [JSON.stringify(l), `<div class="news">` + l.map((i, n) => `<div class="ideia" style="margin-bottom:8px">
+      <div class="t"><span class="n">${String(n+1).padStart(2,"0")}</span><b>${esc(i.titulo||"")}</b> <span class="muted" style="font-family:var(--mono);font-size:9px">${esc((i.formato||"").toUpperCase())}</span></div>
+      ${i.gancho ? `<div style="font-size:12px;color:#e6f7ff;margin:2px 0 0 22px">“${esc(i.gancho)}”</div>` : ""}
+      ${i.fonte ? `<div class="f" style="margin-left:22px">${esc(i.fonte)}</div>` : ""}</div>`).join("") +
+      `<div class="muted" style="font-family:var(--mono);font-size:9px;margin-top:4px;letter-spacing:.1em">SUGESTÕES · ${esc(S.ideias_dia||"")} · NADA FOI PUBLICADO · marketing/entregas</div></div>`];
+  },
+  uso(){
+    const u = S.uso_claude; if (!u) return ['', '<div class="muted">Somando o uso do Claude… (leva alguns segundos)</div>'];
+    const mil = t => t >= 1e6 ? (t/1e6).toFixed(1).replace(".",",") + " mi" : Math.round(t/1000) + " mil";
+    return [JSON.stringify(u), `<div class="row"><span>últimas 5 h</span><b>${u["5h"].msgs} respostas · ${mil(u["5h"].tokens)} tokens</b></div>
+      <div class="row"><span>hoje</span><b>${u.hoje.msgs} respostas · ${mil(u.hoje.tokens)} tokens</b></div>
+      <div class="row"><span>7 dias</span><b>${u["7d"].msgs} respostas · ${mil(u["7d"].tokens)} tokens</b></div>
+      <div class="row"><span>modelos hoje</span><b>${esc(Object.entries(u.modelos||{}).map(([m,n]) => m+" "+n).join(" · ") || "—")}</b></div>
+      <div class="muted" style="font-size:10px;margin-top:6px">Estimativa somada neste PC (${esc(u.hora)}). O limite exato do plano fica em claude.ai → Configurações → Uso.</div>`];
+  },
+  processos(){
+    const t = S.tele; if (!t || !t.procs) return ['', '<div class="muted">Lendo os processos…</div>'];
+    return [JSON.stringify([t.procs, t.dicas, t.bateria, t.ligado_h]),
+      `<div class="muted" style="font-family:var(--mono);font-size:10px;letter-spacing:.12em;margin-bottom:4px">O QUE FAZER</div>` +
+      (t.dicas||[]).map(d => `<div style="margin-bottom:4px" class="${d==="Tudo em ordem"?"":"warn"}">▸ ${esc(d)}</div>`).join("") +
+      `<div class="muted" style="font-family:var(--mono);font-size:10px;letter-spacing:.12em;margin:8px 0 4px">MAIS MEMÓRIA</div>` +
+      t.procs.map(p => `<div class="row"><span>${esc(p.nome.replace(/\.exe$/i,""))}</span><b>${String(p.gb).replace(".",",")} GB</b></div>`).join("") +
+      `<div class="row" style="margin-top:6px"><span>ligado há</span><b>${String(t.ligado_h).replace(".",",")} h</b></div>` +
+      (t.bateria != null ? `<div class="row"><span>bateria</span><b>${t.bateria}%${t.na_tomada ? " · na tomada" : ""}</b></div>` : "")];
+  },
+  relogio(){
+    const d = new Date(), h = d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+    return [h, `<div class="relogio-g"><div class="h">${h}</div><div class="d">${d.toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"})}</div></div>`];
+  },
+};
+function renderNews(cat){
+  const l = (S.noticias || {})[cat];
+  if (!l) return ['', '<div class="muted">Buscando notícias… (atualiza a cada 20 min)</div>'];
+  if (!l.length) return ['vazio', '<div class="muted">Sem notícias agora para esta categoria.</div>'];
+  return [JSON.stringify(l), `<div class="news">` + l.map((n,i) =>
+    `<a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer" class="${i===0?"destaque":""}">
+      <div class="t"><span class="n">${String(i+1).padStart(2,"0")}</span>${esc(n.titulo)}</div>
+      <div class="f">${esc(n.fonte)}${n.quando ? " · " + esc(n.quando) : ""}</div></a>`).join("") +
+    `<div class="muted" style="font-family:var(--mono);font-size:9px;margin-top:6px;letter-spacing:.1em">GOOGLE NOTÍCIAS · ATUALIZADO ${esc(S.noticias_hora||"")}</div></div>`];
+}
+
+function atualizarWidgets(forcar){
+  document.querySelectorAll(".w").forEach(el => {
+    const id = el.dataset.id;
+    if (id === "canal"){ renderCanal(el, forcar); return; }
+    if (id === "atalhos") return;
+    if (id === "navegador"){ renderNavegador(el); return; }
+    if (id === "sistemas"){ renderSistemas(el); return; }
+    if (id === "webcam"){ renderWebcam(el); return; }
+    const f = id.startsWith("n:") ? () => renderNews(id.slice(2)) : RENDER[id];
+    if (!f) return;
+    const [k, html] = f();
+    if (forcar || cache[id] !== k){ cache[id] = k; el.querySelector(".bd").innerHTML = html; }
+  });
+}
+
+// ---------- canal (conversa) ----------
+function montarCanal(el){
+  el.querySelector(".bd").innerHTML = `<div class="canal"><div class="log"></div>
+    <form><input maxlength="500" placeholder="Escreva para o JARVIS…"><button type="submit">➤</button></form></div>`;
+  el.querySelector("form").addEventListener("submit", ev => {
+    ev.preventDefault(); const i = el.querySelector("input"); enviarComando(i.value); i.value = "";
+  });
+}
+function renderCanal(el, forcar){
+  const h = S.historico || [], k = h.length + "|" + (h.length ? h[h.length-1].t : "");
+  if (!forcar && cache.canal === k) return; cache.canal = k;
+  const log = el.querySelector(".log");
+  log.innerHTML = h.length ? h.map(m => `<p class="${m.q==="voce"?"v":"j"}"><b>${m.q==="voce"?"VOCÊ ▸":"JARVIS ▸"}</b> ${esc(m.t)}<small>${esc(m.h)}</small></p>`).join("")
+    : '<p class="muted">Canal pronto. Escreva abaixo ou fale com o Jarvis.</p>';
+  log.scrollTop = log.scrollHeight;
+}
+
+// ---------- atalhos ----------
+const ACOES = [
+  ["▶ Tocar música","tocar música","ABERTURA"], ["■ Parar música","desligar música","SILÊNCIO"],
+  ["Processamento","verificar processamento","CPU · RAM"], ["Abrir navegador","abrir navegador","GOOGLE"],
+  ["Abrir Claude Code","abrir claude code","TERMINAL"], ["Projeto de IA","abrir meu projeto de inteligência artificial","VS CODE"],
+  ["Nova conversa","nova conversa","LIMPA MEMÓRIA"], ["Modo de espera","entrar em modo de espera","PALMAS + SENHA"],
+];
+function montarAtalhos(el){
+  el.querySelector(".bd").innerHTML = `<div class="acoes">${ACOES.map(a => `<button data-cmd="${esc(a[1])}">${esc(a[0])}<span>${esc(a[2])}</span></button>`).join("")}</div>`;
+  el.querySelectorAll("[data-cmd]").forEach(b => b.onclick = () => enviarComando(b.dataset.cmd));
+}
+
+
+// ---------- navegador próprio do Jarvis (Edge invisível no PC, imagem ao vivo aqui) ----------
+function navPost(o){ return fetch("/nav", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(o)}).catch(()=>{}); }
+function navAba(el){ return el.dataset.aba || (SOLO ? SOLO_ABA : "1"); }
+function montarNavegador(el){
+  el.dataset.aba = SOLO ? SOLO_ABA : (el.dataset.aba || "1");
+  const navPost = o => fetch("/nav", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({aba: navAba(el), ...o})}).catch(()=>{});
+  el.querySelector(".bd").innerHTML = `<div class="nav"><div class="abas-nav"></div>
+    <div class="bar"><button data-a="voltar" title="Voltar">←</button><button data-a="avancar" title="Avançar">→</button><button data-a="recarregar" title="Recarregar">⟳</button>
+      <input class="url" placeholder="Endereço ou pesquisa…"><button data-a="ir">Ir</button><button data-a="janela" title="Abrir esta aba numa janela separada (arraste para outro monitor)">⧉</button></div>
+    <div class="tit"></div>
+    <div class="vista"><textarea class="tecl" aria-label="Digitar na página" autocomplete="off" spellcheck="false"></textarea><img alt="" draggable="false" style="display:none"><div class="vazio">Abrindo o navegador do Jarvis…<br>(a primeira vez leva uns segundos)</div></div>
+    <div class="bar"><input class="txt" placeholder="Dica: clique na página e digite direto. Esta barra é opcional…"><button data-a="digitar" title="Digita e aperta Enter">⏎</button>
+      <button data-a="Backspace" title="Apagar">⌫</button><button data-a="Tab">Tab</button><button data-a="cima" title="Rolar para cima">▲</button><button data-a="baixo" title="Rolar para baixo">▼</button></div></div>`;
+  const q = s => el.querySelector(s), url = q(".url"), txt = q(".txt"), img = q("img");
+  const ir = () => { if (url.value.trim()) navPost({acao:"abrir", url:url.value.trim()}); url.blur(); };
+  url.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); ir(); } });
+  txt.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); navPost({acao:"digitar", texto:txt.value, enter:true}); txt.value = ""; } });
+  el.querySelectorAll(".bar button").forEach(b => b.onclick = () => {
+    const a = b.dataset.a;
+    if (a === "ir") return ir();
+    if (a === "digitar"){ navPost({acao:"digitar", texto:txt.value, enter:true}); txt.value = ""; return; }
+    if (a === "cima" || a === "baixo") return navPost({acao:"rolar", dir:a});
+    if (a === "Backspace" || a === "Tab") return navPost({acao:"tecla", tecla:a});
+    if (a === "janela") return abrirJanelaNav(navAba(el));
+    navPost({acao:a});
+  });
+  // Uso direto, como um navegador normal: clicou na imagem, ela fica em foco (borda acesa) e tudo o que
+  // você digita vai para a página: letras, Enter, apagar, setas, Tab, Ctrl+A/C/V, colar.
+  // O teclado vai para uma caixa de texto invisível dentro da imagem: assim funciona com acento (ã, ç, ´ ~),
+  // com o teclado do acesso remoto (que manda texto pronto, sem "tecla apertada") e com colar (Ctrl+V).
+  const vista = q(".vista"), ta = q(".tecl");
+  const focar = () => { try { ta.focus({preventScroll:true}); } catch(e){ ta.focus(); } };
+  const pos = e => { const r = img.getBoundingClientRect(); return {x:(e.clientX - r.left)/r.width, y:(e.clientY - r.top)/r.height}; };
+  // clique = apertou e soltou quase no mesmo lugar (mouse do acesso remoto treme um pouco; arrastar não perde o clique)
+  let baixo = null;
+  img.addEventListener("pointerdown", e => { if (e.button === 0){ e.preventDefault(); baixo = {x:e.clientX, y:e.clientY, p:pos(e)}; } focar(); });
+  img.addEventListener("pointerup", e => {
+    if (e.button !== 0 || !baixo) return;
+    const longe = Math.hypot(e.clientX - baixo.x, e.clientY - baixo.y) > 12;
+    flush(); navPost({acao:"clique", ...(longe ? pos(e) : baixo.p)}); baixo = null; focar();
+  });
+  img.addEventListener("dblclick", e => navPost({acao:"clique", duplo:true, ...pos(e)}));
+  img.addEventListener("contextmenu", e => { e.preventDefault(); navPost({acao:"clique", direito:true, ...pos(e)}); focar(); });
+  vista.addEventListener("click", e => { if (e.target !== img) focar(); });
+  let buf = "", tBuf = null, compondo = false;
+  const flush = () => { clearTimeout(tBuf); tBuf = null; if (buf){ navPost({acao:"digitar", texto:buf.slice(0,2000)}); buf = ""; } };
+  const pegarTexto = () => { if (compondo) return; const t = ta.value; ta.value = ""; if (t){ buf += t; clearTimeout(tBuf); tBuf = setTimeout(flush, 120); } };
+  ta.addEventListener("compositionstart", () => { compondo = true; });
+  ta.addEventListener("compositionend", () => { compondo = false; pegarTexto(); });
+  ta.addEventListener("input", pegarTexto);
+  ta.addEventListener("keydown", e => {
+    if (e.isComposing || e.key === "Dead" || e.key === "Process" || e.key === "Unidentified") return;
+    const altGr = e.ctrlKey && e.altKey && e.key.length === 1; // @, € etc. no teclado ABNT: vira texto
+    if (altGr) return;
+    if (e.ctrlKey && ["v","V"].includes(e.key)) return; // colar: o texto cai na caixa e vai pelo "input"
+    const mod = (e.ctrlKey || e.metaKey ? "Control+" : "") + (e.altKey ? "Alt+" : "");
+    const especiais = ["Enter","Backspace","Tab","Escape","ArrowDown","ArrowUp","ArrowLeft","ArrowRight","Delete","Home","End","PageUp","PageDown","F5"];
+    let tecla = null;
+    if (especiais.includes(e.key)) tecla = mod + (e.shiftKey && e.key === "Tab" ? "Shift+Tab" : e.key);
+    else if (mod && e.key.length === 1) tecla = mod + (e.shiftKey ? "Shift+" : "") + e.key.toLowerCase();
+    if (!tecla) return; // letra comum: deixa cair na caixa (evento "input")
+    e.preventDefault(); pegarTexto(); flush(); navPost({acao:"tecla", tecla});
+  });
+  img.addEventListener("wheel", e => { e.preventDefault(); navPost({acao:"rolar", dir: e.deltaY < 0 ? "cima" : "baixo"}); }, {passive:false});
+  img.onload = () => { img.style.display = "block"; q(".vazio").style.display = "none"; };
+  navPost({acao:"ver"});
+}
+// janela separada (para arrastar a outro monitor). Se o navegador bloquear a janela, mostra o endereço para abrir à mão.
+function abrirJanela(url, nome, larg, alt, jaAberta){
+  const w = jaAberta || window.open(url, nome, `popup=yes,width=${larg},height=${alt}`);
+  if (w){ if (jaAberta) w.location.href = url; try { w.focus(); } catch(e){} return w; }
+  avisoJanela(location.origin + url);
+  return null;
+}
+function avisoJanela(u){
+  let d = document.getElementById("aviso-janela");
+  if (!d){ d = document.createElement("div"); d.id = "aviso-janela";
+    d.style.cssText = "position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99;background:#04121f;border:1px solid var(--cyan);border-radius:8px;padding:12px 16px;font:12px var(--mono);color:#e6f7ff;max-width:640px;box-shadow:0 0 20px rgba(63,195,255,.3)";
+    document.body.appendChild(d); }
+  d.innerHTML = `O navegador bloqueou a janela nova. Permita pop-ups para localhost:8765 (ícone na barra de endereço) ou abra este endereço numa janela nova:<br><a href="${esc(u)}" target="_blank" style="color:var(--cyan)">${esc(u)}</a> <button class="btn" style="margin-left:8px">ok</button>`;
+  d.querySelector("button").onclick = () => d.remove();
+}
+function abrirJanelaNav(aba, jaAberta){
+  return abrirJanela("/?solo=nav&aba=" + encodeURIComponent(aba), "jarvis-nav-" + aba, 1300, 860, jaAberta);
+}
+function renderNavegador(el){
+  const aba = navAba(el), abas = S.nav_abas || {}, info = abas[aba] || (aba === "1" ? {url:S.nav_url, titulo:S.nav_titulo} : {});
+  const pr = S["nav_print_" + aba] || (aba === "1" ? S.nav_print : 0);
+  const ka = JSON.stringify(abas) + "|" + aba;
+  if (el.dataset.ka !== ka){
+    el.dataset.ka = ka;
+    const lista = Object.keys(abas).length ? Object.keys(abas) : ["1"];
+    el.querySelector(".abas-nav").innerHTML = lista.map(k => `<button data-k="${esc(k)}" class="${k===aba?"on":""}" title="${esc((abas[k]||{}).url||"")}">${esc(k)} · ${esc(((abas[k]||{}).titulo||"aba "+k).slice(0,22))}</button>`).join("")
+      + (SOLO ? "" : `<button data-k="+" title="Nova aba">＋</button>`);
+    el.querySelectorAll(".abas-nav button").forEach(b => b.onclick = () => {
+      if (b.dataset.k === "+"){ fetch("/nav",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"nova_aba", url:"https://www.bing.com/?cc=br&setlang=pt-br"})}); return; }
+      el.dataset.aba = b.dataset.k; el.dataset.ka = ""; el.dataset.pr = ""; renderNavegador(el);
+      fetch("/nav",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"ver", aba:b.dataset.k})});
+    });
+  }
+  const k = String(pr || "") + "|" + aba;
+  if (el.dataset.pr === k) return; el.dataset.pr = k;
+  if (!pr) return;
+  el.querySelector("img").src = "/nav-" + aba + ".jpg?t=" + pr;
+  el.querySelector(".tit").textContent = (info.titulo || "") + "  ·  " + (info.url || "");
+  const u = el.querySelector(".url"); if (document.activeElement !== u) u.value = info.url || "";
+}
+// ---------- sistemas da imobiliária ----------
+function montarSistemas(el){
+  SISTEMAS = sistemasCfg(); el.dataset.cfg = JSON.stringify(SISTEMAS); el.dataset.k = "";
+  if (!SISTEMAS.length){ el.querySelector(".bd").innerHTML = `<div class="muted" style="font-size:11px">Nenhum sistema configurado ainda (JARVIS_SISTEMAS em voz/config.local.env).</div>`; return; }
+  el.querySelector(".bd").innerHTML = `<div class="muted" style="font-size:11px;margin-bottom:6px">Abre no navegador do Jarvis (logins ficam salvos neste PC; você mesmo digita a senha). ⧉ = janela para outro monitor.</div>
+    <div class="sis">${SISTEMAS.map(([n,u],i) => `<div class="row"><span>${esc(n)}</span><b><button data-i="${i}" data-m="aba">abrir</button> <button data-i="${i}" data-m="jan" title="Abrir numa janela separada">⧉</button></b></div>`).join("")}</div>`;
+  el.querySelectorAll("button[data-i]").forEach(b => b.onclick = async () => {
+    const [n, u] = SISTEMAS[+b.dataset.i];
+    const ja = Object.entries(S.nav_abas || {}).find(([k,v]) => (v.url||"").startsWith(new URL(u).origin));
+    if (ja){ if (b.dataset.m === "jan") abrirJanelaNav(ja[0]); else { const w = document.querySelector('.w[data-id="navegador"]'); if (w){ w.dataset.aba = ja[0]; w.dataset.ka=""; w.dataset.pr=""; } } return; }
+    // a janela abre JÁ, no clique (depois de esperar, o navegador a bloquearia como pop-up); o endereço vem em seguida
+    const jan = b.dataset.m === "jan" ? window.open("about:blank", "", "popup=yes,width=1300,height=860") : null;
+    if (b.dataset.m === "jan" && !jan) avisoJanela(location.origin + "/?solo=nav&aba=…  (o número da aba aparece no painel Navegador)");
+    await fetch("/nav",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"nova_aba", url:u})});
+    if (jan){ // espera a aba nova aparecer e mostra ela na janela
+      try { jan.document.body.style.cssText = "background:#020a12;color:#7fd4ff;font:14px monospace;display:grid;place-items:center;height:100vh;margin:0"; jan.document.body.textContent = "Abrindo " + n + "…"; } catch(e){}
+      for (let i = 0; i < 60; i++){ await new Promise(r => setTimeout(r, 500));
+        const nova = Object.entries(S.nav_abas || {}).find(([k,v]) => (v.url||"").startsWith(new URL(u).origin));
+        if (nova){ abrirJanelaNav(nova[0], jan); break; } }
+    }
+  });
+}
+function renderSistemas(el){
+  if (JSON.stringify(sistemasCfg()) !== el.dataset.cfg) montarSistemas(el); // a configuração chegou ou mudou
+  if (!SISTEMAS.length) return;
+  const abertos = Object.values(S.nav_abas || {}).map(v => v.url || "");
+  const k = abertos.join("|"); if (el.dataset.k === k) return; el.dataset.k = k;
+  el.querySelectorAll('button[data-m="aba"]').forEach(b => {
+    const u = SISTEMAS[+b.dataset.i][1]; const on = abertos.some(a => a.startsWith(new URL(u).origin));
+    b.textContent = on ? "ver" : "abrir";
+  });
+}
+// ---------- visão (webcam + uniface) ----------
+function montarWebcam(el){
+  el.querySelector(".bd").innerHTML = `<div class="nav"><div class="bar">
+      <button data-c="quem está aí?">👤 Quem está aí?</button>
+      <button data-c="olhe pela webcam e me diga que produto ou objeto estou mostrando, com marca e modelo se der">📦 Que produto é esse?</button>
+      <button data-c="cadastra meu rosto como ${esc((S.cfg && S.cfg.dono) || "chefe")}">＋ Cadastrar meu rosto</button>
+      <button data-v="1" title="Liga/desliga a imagem ao vivo da webcam">⏸ Desligar câmera</button></div>
+    <div class="vista"><img alt="" style="display:none"><div class="vazio">Ligando a câmera… (a primeira vez leva uns 10 s)<br>Nenhuma imagem sai deste PC.</div></div></div>`;
+  el.querySelectorAll("button[data-c]").forEach(b => b.onclick = () => enviarComando(b.dataset.c));
+  const bv = el.querySelector("button[data-v]");
+  const pintar = () => { const on = localStorage.getItem("jarvis.cam") !== "0"; bv.textContent = on ? "⏸ Desligar câmera" : "▶ Ligar câmera";
+    if (!on){ el.querySelector(".vazio").style.display = ""; el.querySelector(".vazio").innerHTML = "Câmera desligada.<br>Clique em ▶ Ligar câmera."; el.querySelector("img").style.display = "none"; } };
+  bv.onclick = () => { localStorage.setItem("jarvis.cam", localStorage.getItem("jarvis.cam") === "0" ? "1" : "0"); el.dataset.k = ""; pintar(); camPing(); };
+  pintar();
+  const img = el.querySelector("img");
+  img.onload = () => { img.style.display = "block"; el.querySelector(".vazio").style.display = "none"; };
+  camPing();
+}
+function renderWebcam(el){
+  const t = Math.max(S.cam_print || 0, S.cam_vivo || 0);
+  if (S.cam_erro && !t){ el.querySelector(".vazio").textContent = "Webcam: " + S.cam_erro; }
+  if (localStorage.getItem("jarvis.cam") === "0" && !(S.cam_print > (S.cam_vivo || 0))) return;
+  const k = String(t || ""); if (el.dataset.k === k) return; el.dataset.k = k;
+  if (t) el.querySelector("img").src = "/cam.jpg?t=" + t;
+}
+// câmera ao vivo: só enquanto a peça Visão está na tela e ligada (o Jarvis desliga a webcam ~6 s depois que parar)
+function camPing(){
+  if (document.hidden || localStorage.getItem("jarvis.cam") === "0" || !document.querySelector('.w[data-id="webcam"]')) return;
+  navPost({acao:"cam_ver"});
+}
+setInterval(camPing, 2000);
+// enquanto o painel está visível, avisa o Jarvis para continuar mandando imagens
+setInterval(() => { if (document.hidden) return; document.querySelectorAll('.w[data-id="navegador"]').forEach(el => navPost({acao:"ver", aba: navAba(el)})); }, 2000);
+
+// ---------- aprovação: o Jarvis só executa ações com efeito depois do seu clique ----------
+let aprovId = null;
+function bip(){
+  try { const a = new (window.AudioContext||window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 880; g.gain.value = .06; o.connect(g); g.connect(a.destination); o.start();
+    o.frequency.setValueAtTime(660, a.currentTime + .15); o.stop(a.currentTime + .3); } catch(e){}
+}
+function renderAprov(){
+  const l = S.aprovacoes || [], box = document.getElementById("aprov");
+  if (!l.length){ box.classList.remove("on"); aprovId = null; return; }
+  const a = l[0];
+  if (a.id === aprovId) return;
+  aprovId = a.id; bip();
+  document.getElementById("aprov-ft").textContent = a.ferramenta;
+  document.getElementById("aprov-det").textContent = a.detalhe || "(sem detalhes)";
+  document.getElementById("aprov-mais").textContent = l.length > 1 ? `+${l.length-1} pedido(s) na fila` : "Nada é executado até você decidir · também vale digitar sim ou não na barra.";
+  box.classList.add("on");
+}
+async function decidir(ok, sempre){
+  if (!aprovId) return;
+  const id = aprovId;
+  document.getElementById("aprov").classList.remove("on");
+  await fetch("/aprovacao/decidir", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({id, ok, sempre})}).catch(()=>{});
+}
+document.getElementById("aprov-sim").onclick = () => decidir(true, false);
+document.getElementById("aprov-sempre").onclick = () => decidir(true, true);
+document.getElementById("aprov-nao").onclick = () => decidir(false, false);
+
+// =====================================================================
+//  Personalizar
+// =====================================================================
+function itemHtml(id, on, sub){
+  const d = defOf(id);
+  return `<div class="item ${on?"on":""} ${sub?"sub":""}" data-id="${esc(id)}"><span class="ck"></span>
+    <span class="tx"><b>${esc(sub ? id.slice(2) : d.t)}</b><span>${esc(d.d)}</span></span><span class="tag">${esc(d.tag)}</span></div>`;
+}
+function renderPers(){
+  const t = tela();
+  document.getElementById("pers-nome").value = t.titulo;
+  let h = "";
+  for (const id of Object.keys(DEFS)){
+    h += itemHtml(id, !!(t.w[id] && t.w[id].on));
+    if (id === "nucleo"){
+      const ncat = newsCats().filter(c => t.w["n:"+c] && t.w["n:"+c].on).length;
+      h += `<div class="caixa"><div class="linha"><div><b style="font-size:12px;color:#e6f7ff">Notícias por categoria</b>
+        <p>Cria um card independente para cada categoria escolhida.</p></div><span class="tag">${ncat} CARD(S)</span></div>
+        ${newsCats().map(c => itemHtml("n:"+c, !!(t.w["n:"+c] && t.w["n:"+c].on), true)).join("")}</div>`;
+    }
+  }
+  const lista = document.getElementById("pers-lista");
+  lista.innerHTML = h;
+  lista.querySelectorAll(".item").forEach(it => it.onclick = () => {
+    const id = it.dataset.id, w = tela().w;
+    if (!w[id]) w[id] = {on:0, x:.37, y:.3, w:.26, h:.3};
+    w[id].on = w[id].on ? 0 : 1; salvar(); renderTudo();
+  });
+}
+document.getElementById("b-pers").onclick = () => document.getElementById("pers").classList.toggle("on");
+document.getElementById("pers-x").onclick = () => document.getElementById("pers").classList.remove("on");
+document.getElementById("pers-nome").addEventListener("change", e => { tela().titulo = e.target.value.trim() || "Tela"; salvar(); renderAbas(); });
+document.getElementById("pers-padrao").onclick = () => { TELAS[TELA_ID] = novaTelaDe(TELA_ID, tela().base); gravarTelas(TELAS); renderTudo(); };
+document.getElementById("pers-reorg").onclick = reorganizar;
+document.getElementById("b-cheia").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(()=>{});
+document.getElementById("b-nova").onclick = () => {
+  const n = Object.keys(lerTelas()).filter(k => k.startsWith("tela-")).length + 2;
+  const id = "tela-" + n;
+  const t = lerTelas(); t[id] = novaTelaDe(id, "noticias"); t[id].titulo = "Monitor " + n; gravarTelas(t);
+  abrirJanela("/?tela=" + id, "jarvis-" + id, 1100, 900);
+  renderAbas();
+};
+// outra janela do Jarvis salvou as telas: só redesenha esta se a tela que ESTA janela mostra mudou
+// (antes redesenhava sempre: a janela perdia o foco do teclado e a janela solta do navegador virava outra tela)
+addEventListener("storage", e => {
+  if (e.key !== CHAVE || SOLO) return;
+  const antes = JSON.stringify(TELAS[TELA_ID] || null);
+  TELAS = lerTelas();
+  if (JSON.stringify(TELAS[TELA_ID] || null) !== antes) renderTudo(); else renderAbas();
+});
+
+// =====================================================================
+//  Barra de comandos (funciona sem microfone, ex.: acesso remoto)
+// =====================================================================
+async function enviarComando(texto){
+  texto = (texto||"").trim(); if (!texto) return;
+  const ok = document.getElementById("cmdok");
+  try {
+    const r = await fetch("/comando", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({texto})});
+    ok.textContent = r.ok ? "✓ enviado" : "erro " + r.status;
+  } catch(e){ ok.textContent = "sem servidor"; }
+  setTimeout(() => ok.textContent = "", 2500);
+}
+document.getElementById("cmdbar").addEventListener("submit", ev => {
+  ev.preventDefault(); const i = document.getElementById("cmdtxt"); enviarComando(i.value); i.value = "";
+});
+document.querySelectorAll("#cmdbar [data-cmd]").forEach(b => b.addEventListener("click", () => enviarComando(b.dataset.cmd)));
+document.getElementById("b-mic").onclick = () => enviarComando(S.mic_mudo ? "__mic_on__" : "__mic_off__");
+function renderMic(){
+  const m = !!S.mic_mudo, b = document.getElementById("b-mic");
+  b.classList.toggle("mudo", m); b.querySelector("span").textContent = m ? "Mic mudo" : "Mic ligado";
+  b.title = m ? "Microfone desligado: clique para o Jarvis voltar a ouvir" : "Clique para o Jarvis parar de ouvir (continua atendendo o que você digitar)";
+  document.body.classList.toggle("mic-mudo", m);
+  const chip = document.getElementById("chip-voz");
+  chip.lastChild.textContent = m ? "MIC MUDO" : "VOZ";
+  if (m) chip.classList.add("off");
+}
+
+// =====================================================================
+//  Leitura do estado + topo
+// =====================================================================
+let lastBoot = null, lastAnswer = "", typeTimer = null, nNews = 0;
+async function poll(){
+  try{
+    const r = await fetch("/estado", {cache:"no-store"});
+    S = await r.json();
+    if (S.voz_online === false) S.status = "desligada";
+  }catch(e){ S = {status:"offline", nivel:0}; }
+  const on = S.status !== "desligada" && S.status !== "offline";
+  document.getElementById("status").textContent = LABEL[S.status] || String(S.status).toUpperCase();
+  const ativos = Object.entries(tela().w).filter(([id,c]) => c.on).map(([id]) => id.startsWith("n:") ? "notícias" :
+    ({navegador:"navegador",trabalho:"execução",orbe:(S.mic_mudo?"texto":"voz"),tele:"telemetria",nucleo:"serviços",canal:"canal",clima:"clima",atencao:"escritório",entregas:"escritório",transcricao:"transcrição",relogio:"hora",atalhos:"ações"})[id]);
+  document.getElementById("status-sub").textContent = S.status === "espera" ? "2 palmas + senha · ou clique em ⏻ ativar"
+    : [...new Set(ativos)].join(", ") + " · " + (on ? "dados ativos" : "voz desligada");
+  document.getElementById("chip-sis").classList.toggle("off", S.status === "offline");
+  document.getElementById("chip-voz").classList.toggle("off", !on);
+  document.getElementById("chip-claude").classList.toggle("off", S.claude !== "online");
+  renderMic(); renderAprov();
+  if (S.status === "pensando" && S.passo) document.getElementById("status-sub").textContent = "▸ " + S.passo;
+  if (S.status === "mudo") document.getElementById("status-sub").textContent = "o jarvis não está ouvindo · digite ou clique abaixo · 🎙 religa";
+  const nn = S.noticias ? Object.keys(S.noticias).length : 0;
+  if (nn !== nNews){ nNews = nn; migrarNews(); renderPers(); }
+  if (S.boot && S.boot !== lastBoot){
+    const novo = lastBoot !== null || (Date.now()/1000 - S.boot) < 20;
+    lastBoot = S.boot; if (novo) runBoot();
+  }
+  const cap = S.status === "pensando" ? "…" : (S.resposta || "");
+  if (cap !== lastAnswer){ lastAnswer = cap; typeCaption(cap); }
+  atualizarWidgets(false);
+}
+// presets de notícias guardados antes de saber os nomes das categorias → troca "n:0" etc. pelos nomes reais
+function migrarNews(){
+  let mudou = false; const t = tela(), cats = newsCats();
+  for (const k of Object.keys(t.w)) if (/^n:\d+$/.test(k)){ const c = cats[+k.slice(2)]; if (c){ t.w["n:"+c] = t.w[k]; delete t.w[k]; mudou = true; } }
+  if (mudou){ salvar(); renderTudo(); }
+}
+// rápido (120 ms) quando o Jarvis ouve, fala ou toca música; 500 ms em repouso
+// quando o Jarvis mexe no navegador dele (imagem nova) e o painel não está na tela, troca para a aba Navegador
+let navVisto = null, telaAntesNav = null;
+let camVisto = null; const INICIO = Date.now();
+function seguirNavegador(){
+  if (!SOLO){ // foto nova da webcam e nenhuma peça de visão aberta: vai para a aba Visão
+    const c = S.cam_print || 0;
+    if (camVisto === null) camVisto = c;
+    else if (c && c !== camVisto){ camVisto = c; if (!document.querySelector('.w[data-id="webcam"]')) trocarTela("visao"); }
+  }
+  // só quando muda o ENDEREÇO de alguma aba (o Jarvis navegou). A imagem nova a cada segundo não conta:
+  // antes, qualquer janela mostrando o navegador fazia as outras telas (como a Visão) pularem para a aba Navegador.
+  const k = JSON.stringify(Object.keys(S.nav_abas || {}).map(a => (S.nav_abas[a]||{}).url));
+  if (SOLO) return;
+  if (navVisto === null){ navVisto = k; return; }
+  if (k === navVisto) return;
+  const antes = navVisto; navVisto = k;
+  if (!antes || antes === "[]" ||Date.now() - INICIO < 15000) return; // Jarvis acabou de abrir: não troca
+  if (!document.querySelector('.w[data-id="navegador"]') && PRESETS.web){ telaAntesNav = TELA_ID; trocarTela("web"); }
+}
+async function ciclo(){
+  await poll();
+  try { seguirNavegador(); } catch(e){}
+  const vivo = ["ouvindo","falando","pensando","senha","boot"].includes(S.status) || (S.musica||0) > 0.002 || booting;
+  setTimeout(ciclo, document.hidden ? 2000 : vivo ? 120 : 500);
+}
+ciclo();
+
+function typeCaption(t){
+  clearInterval(typeTimer);
+  const el = document.getElementById("caption"); let i = 0;
+  typeTimer = setInterval(()=>{ i += 2; el.textContent = t.slice(0,i); if(i>=t.length) clearInterval(typeTimer); }, 30);
+}
+setInterval(() => { document.getElementById("relogio-topo").textContent = new Date().toLocaleTimeString("pt-BR"); }, 1000);
+
+// ---------- clima da cidade configurada (Open-Meteo, público, sem chave) ----------
+const WMO = {0:"céu limpo",1:"quase limpo",2:"parcialmente nublado",3:"nublado",45:"neblina",48:"neblina",
+  51:"garoa fraca",53:"garoa",55:"garoa forte",61:"chuva fraca",63:"chuva",65:"chuva forte",
+  80:"pancadas fracas",81:"pancadas",82:"pancadas fortes",95:"trovoadas",96:"trovoadas com granizo",99:"trovoadas com granizo"};
+async function clima(){
+  try{
+    if (!S.cfg || !S.cfg.lat) return;
+    const u = "https://api.open-meteo.com/v1/forecast?latitude=" + encodeURIComponent(S.cfg.lat) + "&longitude=" + encodeURIComponent(S.cfg.lon) + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=America%2FSao_Paulo&forecast_days=1";
+    const j = await (await fetch(u)).json(), f = v => Number(v).toFixed(1).replace(".",",");
+    CLIMA = {temp:f(j.current.temperature_2m), desc:WMO[j.current.weather_code]||"—", min:f(j.daily.temperature_2m_min[0]),
+      max:f(j.daily.temperature_2m_max[0]), chuva:j.daily.precipitation_probability_max[0] ?? "--"};
+  }catch(e){ CLIMA = {temp:"--", desc:"sem conexão", min:"--", max:"--", chuva:"--"}; }
+}
+// o clima espera a configuração (cidade) chegar do Jarvis
+(function climaQuandoPronto(){ if (S.cfg && S.cfg.lat){ clima(); setInterval(clima, 15*60*1000); } else setTimeout(climaQuandoPronto, 2000); })();
+
+// =====================================================================
+//  Animação de inicialização
+// =====================================================================
+const BOOT_LINES = ["Núcleo de inteligência artificial","Reconhecimento de voz pt-BR","Síntese de voz",
+  "Conexão segura com o Claude Code","Telemetria e sensores","Radar de notícias","Módulos do escritório virtual"];
+let booting = false, bootFlash = 0;
+function runBoot(){
+  if (booting) return; booting = true;
+  if (S.cfg && S.cfg.empresa) document.getElementById("boot-titulo").textContent = String(S.cfg.empresa).toUpperCase() + " · INICIALIZAÇÃO";
+  const el = document.getElementById("boot"), lines = document.getElementById("boot-lines");
+  const bar = document.getElementById("boot-bar"), pct = document.getElementById("boot-pct"), big = document.getElementById("boot-big");
+  document.body.classList.add("booting");
+  el.classList.remove("out"); el.classList.add("on");
+  lines.innerHTML = BOOT_LINES.map(l => `<div>&gt; ${l} <b>OK</b></div>`).join("");
+  big.classList.remove("show"); bar.style.width = "0%"; pct.textContent = "0%"; bootFlash = 1;
+  const T = 5200, t0 = performance.now();
+  const step = () => {
+    const k = Math.min(1, (performance.now() - t0) / T);
+    bar.style.width = (k*100).toFixed(0) + "%"; pct.textContent = (k*100).toFixed(0) + "%";
+    [...lines.children].forEach((d,i) => { if (k > (i+1)/(BOOT_LINES.length+1)) d.classList.add("show"); });
+    if (k < 1) return requestAnimationFrame(step);
+    big.classList.add("show"); pct.textContent = "SISTEMAS ONLINE";
+    setTimeout(() => {
+      el.classList.add("out");
+      // as peças entram uma a uma
+      document.querySelectorAll(".w").forEach((w,i) => { w.style.transitionDelay = (i*90)+"ms"; });
+      document.body.classList.remove("booting");
+      setTimeout(() => { el.classList.remove("on","out"); booting = false; document.querySelectorAll(".w").forEach(w => w.style.transitionDelay = ""); }, 1400);
+    }, 1300);
+  };
+  requestAnimationFrame(step);
+}
+
+// =====================================================================
+//  Orbe de voz
+// =====================================================================
+const cv = document.getElementById("orb"), cx = cv.getContext("2d");
+let W, H, DPR;
+function resize(){ DPR = Math.min(2, window.devicePixelRatio||1); W = cv.width = innerWidth*DPR; H = cv.height = innerHeight*DPR; }
+addEventListener("resize", resize); resize();
+const RINGS = 9, parts = Array.from({length:90}, () => ({a:Math.random()*Math.PI*2, r:Math.random(), s:.2+Math.random()*.8}));
+let energy = 0; const t0 = performance.now();
+let ultFrame = 0;
+function frame(now){
+  requestAnimationFrame(frame);
+  if (document.body.classList.contains("sem-orbe") || document.hidden) return;   // poupa a CPU
+  if (now - ultFrame < 33) return; ultFrame = now;                                 // ~30 quadros por segundo
+  const t = (now - t0)/1000;
+  let target = 0.12;
+  if (S.status === "ouvindo") target = 0.18 + Math.min(1, (S.nivel||0)*18);
+  else if (S.status === "pensando") target = 0.35 + 0.15*Math.sin(t*6);
+  else if (S.status === "falando") target = 0.22 + Math.min(1.1, (S.saida||0)*7);
+  else if (S.status === "offline" || S.status === "desligada") target = 0.02;
+  else if (S.status === "mudo") target = 0.04;
+  else if (S.status === "espera") target = 0.05 + 0.03*Math.sin(t*1.5);
+  else if (S.status === "senha") target = 0.25 + 0.10*Math.sin(t*4);
+  if ((S.musica||0) > 0.002) target = Math.max(target, 0.15 + Math.min(1, S.musica*4));
+  if (bootFlash > 0.01){ target = Math.max(target, bootFlash); bootFlash *= 0.985; }
+  energy += (target - energy) * (target > energy ? 0.35 : 0.10);
+
+  cx.clearRect(0,0,W,H);
+  const X = W/2, Y = H*0.5, R = Math.min(W,H)*0.16;
+  const g = cx.createRadialGradient(X,Y,R*0.2,X,Y,R*2.1);
+  g.addColorStop(0,"rgba(63,195,255,"+(0.10+energy*0.18)+")"); g.addColorStop(1,"rgba(0,0,0,0)");
+  cx.fillStyle = g; cx.beginPath(); cx.arc(X,Y,R*2.1,0,Math.PI*2); cx.fill();
+  cx.globalCompositeOperation = "lighter";
+  for (let k=0; k<RINGS; k++){
+    const ph = k*0.7, sp = (k%2?1:-1)*(0.3+k*0.07), amp = R*(0.04+energy*0.22)*(0.6+0.4*Math.sin(t*0.7+k));
+    cx.beginPath();
+    for (let i=0; i<=180; i++){
+      const a = i/180*Math.PI*2;
+      const rr = R*(0.92+k*0.018) + amp*Math.sin(a*(3+k%4)+t*sp*2+ph) + amp*0.5*Math.sin(a*(7+k)-t*1.3);
+      const px2 = X + rr*Math.cos(a), py = Y + rr*Math.sin(a)*0.98;
+      i ? cx.lineTo(px2,py) : cx.moveTo(px2,py);
+    }
+    cx.closePath();
+    cx.strokeStyle = `rgba(${90+k*12},${190+k*5},255,${0.18+energy*0.35})`;
+    cx.lineWidth = (1.2+energy*1.4)*DPR; cx.shadowColor = "#3fc3ff"; cx.shadowBlur = 14*DPR;
+    cx.stroke();
+  }
+  cx.shadowBlur = 6*DPR;
+  for (const p of parts){
+    p.a += 0.002*p.s*(1+energy*4);
+    const rr = R*(1.15 + p.r*0.9 + energy*0.25*Math.sin(t*2+p.a*5));
+    cx.fillStyle = `rgba(127,225,255,${0.25+0.5*p.r*energy+0.1})`;
+    cx.beginPath(); cx.arc(X+rr*Math.cos(p.a), Y+rr*Math.sin(p.a), (0.8+p.r*1.4)*DPR, 0, Math.PI*2); cx.fill();
+  }
+  cx.globalCompositeOperation = "source-over"; cx.shadowBlur = 0;
+  const n = cx.createRadialGradient(X,Y,0,X,Y,R*0.55);
+  n.addColorStop(0,"rgba(200,240,255,"+(0.08+energy*0.25)+")"); n.addColorStop(1,"rgba(0,0,0,0)");
+  cx.fillStyle = n; cx.beginPath(); cx.arc(X,Y,R*0.55,0,Math.PI*2); cx.fill();
+}
+requestAnimationFrame(frame);
+
+renderTudo();
+</script>
+</body>
+</html>

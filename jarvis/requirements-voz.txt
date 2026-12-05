@@ -1,0 +1,14 @@
+# Jarvis Imobi · bibliotecas da voz, tela, navegador e visão (por cima do OpenJarvis: uv sync --extra speech --extra voice)
+faster-whisper==1.2.1
+sounddevice==0.5.6
+soundfile==0.14.0
+numpy==2.2.6
+psutil==7.2.2
+playwright==1.65.3   # usa o Edge do Windows (channel="msedge"); não baixa navegador
+mss==10.2.0
+uniface==4.4.0       # rostos (RetinaFace + ArcFace, CPU); modelos baixados do repositório oficial no 1º uso
+opencv-python==5.1.0.95
+rich
+# opcionais: vozes alternativas
+# piper-tts==1.9.0
+# kokoro==0.9.4

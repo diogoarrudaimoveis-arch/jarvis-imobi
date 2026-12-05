@@ -1,0 +1,27 @@
+# segredos e configuração local
+.env
+.env.*
+!.env.exemplo
+*.env
+!config.exemplo.env
+config.local.env
+
+# dados pessoais do Jarvis (logins, rostos, fotos, música própria)
+perfil-navegador/
+rostos/
+capturas/
+assets/
+nav*.jpg
+cam.jpg
+*.tmp
+
+# modelos e caches
+vozes/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+
+# saídas geradas
+codegraph/mapa/*
+!codegraph/mapa/.gitkeep

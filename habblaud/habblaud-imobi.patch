@@ -1,0 +1,721 @@
+diff --git a/client/src/ui/model.test.ts b/client/src/ui/model.test.ts
+index 295a5da..45224eb 100644
+--- a/client/src/ui/model.test.ts
++++ b/client/src/ui/model.test.ts
+@@ -71,8 +71,19 @@ const snap = { rooms, agents, accounts };
+ 
+ describe('computeCounters', () => {
+   it('conta salas, agentes presentes, trabalhando, subagentes ativos e esperando', () => {
+-    expect(computeCounters(snap)).toEqual({ rooms: 3, agents: 6, working: 3, subagents: 2, waiting: 2, shells: 0 });
+-    expect(computeCounters(null)).toEqual({ rooms: 0, agents: 0, working: 0, subagents: 0, waiting: 0, shells: 0 });
++    expect(computeCounters(snap)).toEqual({ rooms: 3, agents: 6, working: 3, subagents: 2, waiting: 2, shells: 0, team: 0, skills: 0 });
++    expect(computeCounters(null)).toEqual({ rooms: 0, agents: 0, working: 0, subagents: 0, waiting: 0, shells: 0, team: 0, skills: 0 });
++  });
++  it('soma a equipe cadastrada (subagentes e skills) de todas as salas', () => {
++    const withRoster = [
++      { ...room('loja', 0), roster: { agents: [{ name: 'a' }, { name: 'b' }], skills: [{ name: 's' }] } },
++      { ...room('api', 1), roster: { agents: [{ name: 'c' }], skills: [] } },
++      room('site', 2),
++    ];
++    const c = computeCounters({ rooms: withRoster, agents: [] });
++    expect(c.team).toBe(3);
++    expect(c.skills).toBe(1);
++    expect(c.rooms).toBe(3);
+   });
+   it('waitingAgents ordena por quem espera há mais tempo', () => {
+     expect(waitingAgents(agents).map((a) => a.id)).toEqual(['ana', 'marina']);
+@@ -266,7 +277,7 @@ describe('contagem e ordem com shells', () => {
+     agent({ id: 'gabi', roomId: 'mega', status: 'waiting', startedAt: 5 }),
+   ];
+   it('computeCounters conta os shells esperados e tira do "trabalhando" quem está parado num comando longo', () => {
+-    expect(computeCounters({ rooms: shellRoom, agents: list }, NOW)).toEqual({ rooms: 1, agents: 5, working: 1, subagents: 0, waiting: 1, shells: 4 });
++    expect(computeCounters({ rooms: shellRoom, agents: list }, NOW)).toEqual({ rooms: 1, agents: 5, working: 1, subagents: 0, waiting: 1, shells: 4, team: 0, skills: 0 });
+   });
+   it('shellWaitingAgents: de quem espera há mais tempo para o mais recente', () => {
+     expect(shellWaitingAgents(list, NOW).map((a) => a.id)).toEqual(['beatriz', 'caio', 'eva']);
+diff --git a/client/src/ui/model.ts b/client/src/ui/model.ts
+index fd0f860..6419fce 100644
+--- a/client/src/ui/model.ts
++++ b/client/src/ui/model.ts
+@@ -60,13 +60,21 @@ export interface Counters {
+   waiting: number;
+   /** Shells que algum agente está esperando terminar (segundo plano e comandos longos em primeiro plano). */
+   shells: number;
++  /** Subagentes cadastrados nas salas (.claude/agents), rodando ou não. */
++  team: number;
++  /** Skills cadastradas nas salas (.claude/skills). */
++  skills: number;
+ }
+ 
+ /** `now` (relógio do servidor) decide quando um comando em primeiro plano já conta como espera. */
+ export function computeCounters(snap: Pick<OfficeSnapshot, 'rooms' | 'agents'> | null, now = Date.now()): Counters {
+-  const c: Counters = { rooms: 0, agents: 0, working: 0, subagents: 0, waiting: 0, shells: 0 };
++  const c: Counters = { rooms: 0, agents: 0, working: 0, subagents: 0, waiting: 0, shells: 0, team: 0, skills: 0 };
+   if (!snap) return c;
+   c.rooms = snap.rooms.length;
++  for (const r of snap.rooms) {
++    c.team += r.roster?.agents.length ?? 0;
++    c.skills += r.roster?.skills.length ?? 0;
++  }
+   for (const a of snap.agents) {
+     if (!isPresent(a)) continue;
+     c.agents++;
+diff --git a/client/src/ui/sidebar.ts b/client/src/ui/sidebar.ts
+index 577615d..bf3c1fa 100644
+--- a/client/src/ui/sidebar.ts
++++ b/client/src/ui/sidebar.ts
+@@ -1,5 +1,5 @@
+ // Barra lateral: busca, filtro por conta e a lista de salas -> agentes -> subagentes.
+-import type { AccountInfo, AgentInfo } from '../../../shared/types';
++import type { AccountInfo, AgentInfo, RoomRoster, RosterEntry } from '../../../shared/types';
+ import { roomTheme } from '../art';
+ import type { UiComponent, UiContext } from './context';
+ import { moveAgent, orderAgents } from './agentorder';
+@@ -23,6 +23,25 @@ interface RoomRefs {
+   tasksBar: HTMLElement;
+   tasksText: HTMLElement;
+   nodes: KeyedList<AgentNode>;
++  /** Equipe cadastrada (subagentes e skills do projeto), recolhível. */
++  roster: HTMLDetailsElement;
++  rosterSummary: HTMLElement;
++  rosterBody: HTMLElement;
++  /** Assinatura da última equipe desenhada (evita redesenhar a lista a cada snapshot). */
++  rosterKey: string;
++}
++
++/** "3 agentes · 1 skill": resumo da equipe cadastrada. */
++function rosterLabel(r: RoomRoster): string {
++  const parts: string[] = [];
++  if (r.agents.length) parts.push(plural(r.agents.length, tr('agente cadastrado'), tr('agentes cadastrados')));
++  if (r.skills.length) parts.push(plural(r.skills.length, tr('skill'), tr('skills')));
++  return parts.join(' · ');
++}
++
++function rosterGroup(title: string, entries: readonly RosterEntry[], kind: 'agent' | 'skill'): HTMLElement {
++  const items = entries.map((e) => h('li', { class: `ui-roster__item ui-roster__item--${kind}`, text: e.name, title: e.description ?? e.name }));
++  return h('div', { class: 'ui-roster__group' }, h('div', { class: 'ui-roster__title', text: title }), h('ul', { class: 'ui-roster__list' }, ...items));
+ }
+ 
+ interface NodeRefs {
+@@ -227,7 +246,12 @@ export class Sidebar implements UiComponent {
+       // Sem tema: mantém a cor padrão do CSS.
+     }
+     const agentsEl = h('ul', { class: 'ui-nodes' });
+-    const section = h('section', { class: 'ui-room', role: 'listitem' }, head, agentsEl);
++    const rosterSummary = h('summary', { class: 'ui-roster__summary' });
++    const rosterBody = h('div', { class: 'ui-roster__body' });
++    const roster = h('details', { class: 'ui-roster', hidden: true }, rosterSummary, rosterBody);
++    const accent = head.style.getPropertyValue('--room');
++    if (accent) setStyleVar(roster, '--room', accent);
++    const section = h('section', { class: 'ui-room', role: 'listitem' }, head, roster, agentsEl);
+     const accs = new KeyedList<AccountInfo | string>(accsEl, {
+       animate: false,
+       key: (a) => (typeof a === 'string' ? a : a.id),
+@@ -239,7 +263,7 @@ export class Sidebar implements UiComponent {
+       create: (n) => this.createNode(n),
+       update: (el, n) => this.updateNode(el, n),
+     });
+-    this.roomRefs.set(section, { head, name, count, path, accs, tasks, tasksBar, tasksText, nodes });
++    this.roomRefs.set(section, { head, name, count, path, accs, tasks, tasksBar, tasksText, nodes, roster, rosterSummary, rosterBody, rosterKey: '' });
+     return section;
+   }
+ 
+@@ -265,6 +289,23 @@ export class Sidebar implements UiComponent {
+       updateProgress(r.tasksBar, t.completed, t.total, t.inProgress);
+       setText(r.tasksText, tr('{0}/{1} tarefas', [t.completed, t.total]));
+     }
++    // Equipe cadastrada no projeto (mesmo parada): resumo recolhível com os nomes; a descrição fica na dica.
++    const team = g.room.roster;
++    setHidden(r.roster, !team);
++    const key = team ? JSON.stringify(team) : '';
++    if (key !== r.rosterKey) {
++      r.rosterKey = key;
++      if (team) {
++        setText(r.rosterSummary, rosterLabel(team));
++        setTitle(r.rosterSummary, tr('Equipe cadastrada na pasta da sala (.claude/agents e .claude/skills). Clique para ver.'));
++        const groups: HTMLElement[] = [];
++        if (team.agents.length) groups.push(rosterGroup(tr('Subagentes'), team.agents, 'agent'));
++        if (team.skills.length) groups.push(rosterGroup(tr('Skills'), team.skills, 'skill'));
++        r.rosterBody.replaceChildren(...groups);
++      } else {
++        r.rosterBody.replaceChildren();
++      }
++    }
+     // Ordem escolhida pelo usuário (arrastando as linhas), guardada no navegador.
+     const ordered = orderAgents(g.room.id, g.nodes, (n) => n.agent.sessionId);
+     this.shown.set(g.room.id, ordered);
+diff --git a/client/src/ui/styles.css b/client/src/ui/styles.css
+index 1ab6ceb..35631aa 100644
+--- a/client/src/ui/styles.css
++++ b/client/src/ui/styles.css
+@@ -1644,6 +1644,67 @@
+   font-variant-numeric: tabular-nums;
+ }
+ 
++.ui-roster {
++  margin: 0 8px 4px 22px;
++  font-size: 11px;
++  color: var(--ui-muted);
++}
++
++.ui-roster[hidden] {
++  display: none;
++}
++
++.ui-roster__summary {
++  cursor: pointer;
++  padding: 2px 0;
++  color: var(--ui-muted);
++  font-variant-numeric: tabular-nums;
++  list-style-position: inside;
++}
++
++.ui-roster__summary:hover {
++  color: var(--ui-text, inherit);
++}
++
++.ui-roster__body {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  padding: 4px 0 2px;
++}
++
++.ui-roster__title {
++  font-size: 10px;
++  text-transform: uppercase;
++  letter-spacing: 0.04em;
++  color: var(--ui-faint);
++  margin-bottom: 2px;
++}
++
++.ui-roster__list {
++  display: flex;
++  flex-wrap: wrap;
++  gap: 3px;
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.ui-roster__item {
++  padding: 1px 6px;
++  border-radius: 999px;
++  background: color-mix(in srgb, var(--room, #7aa2ff) 18%, transparent);
++  color: var(--ui-muted);
++  white-space: nowrap;
++  max-width: 100%;
++  overflow: hidden;
++  text-overflow: ellipsis;
++}
++
++.ui-roster__item--skill {
++  background: color-mix(in srgb, var(--ui-faint, #888) 18%, transparent);
++}
++
+ .ui-nodes {
+   display: flex;
+   flex-direction: column;
+diff --git a/client/src/ui/topbar.ts b/client/src/ui/topbar.ts
+index 9d1f490..984a11a 100644
+--- a/client/src/ui/topbar.ts
++++ b/client/src/ui/topbar.ts
+@@ -23,6 +23,8 @@ interface CounterRefs {
+ const COUNTERS: { key: Exclude<keyof Counters, 'shells'>; singular: string; plural: string; hint: string }[] = [
+   { key: 'rooms', singular: tr('sala'), plural: tr('salas'), hint: tr('Salas abertas (uma por projeto)') },
+   { key: 'agents', singular: tr('agente'), plural: tr('agentes'), hint: tr('Agentes no escritório (principais e subagentes)') },
++  { key: 'team', singular: tr('cadastrado'), plural: tr('cadastrados'), hint: tr('Subagentes cadastrados nas salas (.claude/agents), mesmo parados') },
++  { key: 'skills', singular: tr('skill'), plural: tr('skills'), hint: tr('Skills cadastradas nas salas (.claude/skills)') },
+   { key: 'working', singular: tr('trabalhando'), plural: tr('trabalhando'), hint: tr('Agentes processando um pedido agora') },
+   { key: 'subagents', singular: tr('subagente'), plural: tr('subagentes'), hint: tr('Subagentes em atividade') },
+   { key: 'waiting', singular: tr('precisa de você'), plural: tr('precisam de você'), hint: tr('Agentes esperando sua resposta no terminal') },
+@@ -202,6 +204,8 @@ export class TopBar implements UiComponent {
+       setText(refs.value, formatInt(n));
+       setText(refs.label, n === 1 ? def.singular : def.plural);
+       setAttr(refs.el, 'aria-label', `${formatInt(n)} ${n === 1 ? def.singular : def.plural}`);
++      // Equipe cadastrada: só aparece quando alguma sala tem subagentes ou skills no projeto.
++      if (def.key === 'team' || def.key === 'skills') setHidden(refs.el, n === 0);
+     }
+     const waiting = this.counters.get('waiting')!.el as HTMLButtonElement;
+     waiting.classList.toggle('is-active', c.waiting > 0);
+diff --git a/docker-compose.yml b/docker-compose.yml
+index 59e62cc..1d0f29e 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -25,6 +25,9 @@ services:
+       # docker-compose.override.yml que o docker:up gera.
+     volumes:
+       - habblaud-data:/data
++      # Pastas dos projetos (salas), SOMENTE LEITURA, para o painel mostrar a equipe de cada sala
++      # (.claude/agents e .claude/skills). HABBLAUD_PROJECTS_HOST no .env; sem ele, monta uma pasta vazia.
++      - "${HABBLAUD_PROJECTS_HOST:-./scripts/vazio}:/projetos/host:ro"
+     # Opções que podem vir do .env (ou do ambiente) para dentro do container.
+     environment:
+       HABBLAUD_ALLOWED_HOSTS: ${HABBLAUD_ALLOWED_HOSTS:-}
+@@ -37,6 +40,10 @@ services:
+       # 0 desliga a verificação de versão nova (consulta às releases no GitHub a cada 6 h).
+       HABBLAUD_UPDATE_CHECK: ${HABBLAUD_UPDATE_CHECK:-}
+       HABBLAUD_LANG: ${HABBLAUD_LANG:-}
++      # Pasta do host => pasta no container (ex.: C:/projetos=>/projetos/host), para achar a equipe das salas.
++      HABBLAUD_PROJECT_MAP: ${HABBLAUD_PROJECT_MAP:-}
++      # Salas que aparecem sempre, mesmo sem sessão aberta (pastas separadas por ;).
++      HABBLAUD_FIXED_ROOMS: ${HABBLAUD_FIXED_ROOMS:-}
+       # 0 desliga as sessões do Codex no escritório.
+       HABBLAUD_CODEX: ${HABBLAUD_CODEX:-}
+       # 1 liga o Novo agente pelo escritório (no Docker, quem começa a sessão é o auxiliar do host, npm run
+@@ -67,6 +74,15 @@ services:
+       - no-new-privileges:true
+     # Processo init mínimo: repassa sinais e recolhe processos órfãos.
+     init: true
++    # Jarvis Imobi: quando várias sessões abrem ao mesmo tempo, o servidor relê transcripts grandes
++    # (25-42 MB) pela montagem do Windows e a resposta passa de 4 s. Com folga de 15 s e 5 tentativas, um pico
++    # não marca o container como "unhealthy". Um travamento de verdade continua sendo detectado.
++    healthcheck:
++      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4747/api/health',{signal:AbortSignal.timeout(14000)}).then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
++      interval: 30s
++      timeout: 15s
++      start_period: 60s
++      retries: 5
+ 
+ volumes:
+   habblaud-data:
+diff --git a/package.json b/package.json
+index 587db21..f3d1f64 100644
+--- a/package.json
++++ b/package.json
+@@ -62,5 +62,9 @@
+     "@xterm/addon-serialize": "^0.14.0",
+     "@xterm/headless": "^6.0.0",
+     "node-pty": "^1.1.0"
++  },
++  "allowScripts": {
++    "esbuild@0.28.2": true,
++    "node-pty@1.1.0": true
+   }
+ }
+diff --git a/server/index.ts b/server/index.ts
+index 227e0e5..643d19b 100644
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -58,6 +58,7 @@ import { OwnerSocial } from './world/social';
+ import { BuildingTokens } from './world/tokens';
+ import { BuildingUplink } from './world/uplink';
+ import { WorldViewer } from './world/viewer';
++import { mapProjectDir, parseFixedRooms, parseProjectMap, RosterCache } from './model/roster';
+ 
+ const config = loadConfig();
+ const startedAt = Date.now();
+@@ -116,6 +117,12 @@ const accounts = new AccountsService({
+ const office = new Office({
+   names,
+   roomAlias: (path) => roomAliases.get(path),
++  roster: (() => {
++    const rosters = new RosterCache();
++    const projectMap = parseProjectMap(process.env.HABBLAUD_PROJECT_MAP);
++    return (path: string) => rosters.get(mapProjectDir(path, projectMap));
++  })(),
++  fixedRooms: parseFixedRooms(process.env.HABBLAUD_FIXED_ROOMS),
+   version: config.version,
+   // No modo dev o Vite serve o cliente direto do código-fonte: não há build para comparar.
+   build: config.dev ? undefined : createBuildReader(config.rootDir),
+diff --git a/server/model/office.ts b/server/model/office.ts
+index aacf0b7..79c2bdb 100644
+--- a/server/model/office.ts
++++ b/server/model/office.ts
+@@ -18,6 +18,7 @@ import type {
+   PtyInfo,
+   PtyStatus,
+   RoomInfo,
++  RoomRoster,
+   ShellJob,
+   SourceInfo,
+   TaskItem,
+@@ -56,6 +57,10 @@ export interface OfficeDeps {
+   names: NameStore;
+   /** Nome escolhido pelo usuário para a sala da pasta (model/room-aliases.ts), se houver. */
+   roomAlias?: (path: string) => string | undefined;
++  /** Equipe cadastrada na pasta da sala (model/roster.ts); ausente nos testes e no demo. */
++  roster?: (path: string) => RoomRoster | undefined;
++  /** Salas fixas (HABBLAUD_FIXED_ROOMS): aparecem sempre, mesmo sem nenhuma sessão aberta na pasta. */
++  fixedRooms?: string[];
+   version: string;
+   /** Build do cliente servido (ver OfficeSnapshot.meta.build); ausente no modo dev e nos testes. */
+   build?: () => string | undefined;
+@@ -220,8 +225,19 @@ export class Office {
+ 
+   constructor(private readonly deps: OfficeDeps) {
+     this.now = deps.now ?? Date.now;
++    const now = this.now();
++    for (const p of deps.fixedRooms ?? []) {
++      const id = normalizeCwd(p);
++      if (!id) continue;
++      this.fixed.add(id);
++      this.rooms.set(id, { path: id, createdAt: now });
++    }
++    if (this.fixed.size) this.recomputeRoomNames();
+   }
+ 
++  /** Ids das salas fixas: nunca saem do escritório quando esvaziam. */
++  private readonly fixed = new Set<string>();
++
+   /** Avisado (síncrono) sempre que algo muda; o hub decide quando fazer commit(). */
+   onChange(cb: () => void): () => void {
+     this.listeners.add(cb);
+@@ -930,7 +946,7 @@ export class Office {
+     if (this.effects.prune(now)) this.markDirty();
+     if (removed) {
+       const occupied = new Set([...this.agents.values()].map((r) => r.info.roomId));
+-      for (const id of [...this.rooms.keys()]) if (!occupied.has(id)) this.rooms.delete(id);
++      for (const id of [...this.rooms.keys()]) if (!occupied.has(id) && !this.fixed.has(id)) this.rooms.delete(id);
+       this.recomputeRoomNames();
+       this.markDirty();
+     }
+@@ -970,6 +986,11 @@ export class Office {
+     for (const room of rooms) {
+       const effect = this.effects.get(room.id, now) ?? this.demoSnap?.rooms.find((r) => r.id === room.id)?.effect;
+       if (effect) room.effect = { ...effect };
++      // Equipe cadastrada (subagentes e skills do projeto): só salas reais.
++      if (this.rooms.has(room.id)) {
++        const roster = this.deps.roster?.(room.path);
++        if (roster) room.roster = roster;
++      }
+     }
+     const perms = this.deps.permissions?.();
+     const real = [...this.agents.values()].map((r) => applyPermission(cloneAgent(r.info), perms?.get(r.info.id)));
+diff --git a/server/model/roster.test.ts b/server/model/roster.test.ts
+new file mode 100644
+index 0000000..a449689
+--- /dev/null
++++ b/server/model/roster.test.ts
+@@ -0,0 +1,89 @@
++import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { afterEach, describe, expect, it } from 'vitest';
++import { mapProjectDir, parseFixedRooms, parseFrontmatter, parseProjectMap, readRoster, RosterCache } from './roster';
++
++describe('parseFixedRooms', () => {
++  it('separa por ; e volta o caminho do Windows para \\', () => {
++    expect(parseFixedRooms('C:/Users/U/escritorio/diretoria; C:/Users/U/escritorio/marketing/ ;; /home/x')).toEqual([
++      String.raw`C:\Users\U\escritorio\diretoria`,
++      String.raw`C:\Users\U\escritorio\marketing`,
++      '/home/x',
++    ]);
++    expect(parseFixedRooms(undefined)).toEqual([]);
++  });
++});
++
++const dirs: string[] = [];
++afterEach(() => {
++  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
++});
++
++function project(): string {
++  const d = mkdtempSync(join(tmpdir(), 'habblaud-roster-'));
++  dirs.push(d);
++  return d;
++}
++
++describe('parseFrontmatter', () => {
++  it('lê name e description com e sem aspas', () => {
++    expect(parseFrontmatter('---\nname: dev\ndescription: "Faz \\"tudo\\""\nmodel: inherit\n---\ncorpo')).toEqual({ name: 'dev', description: 'Faz "tudo"' });
++    expect(parseFrontmatter('﻿---\r\nname: x\r\ndescription: y\r\n---\r\n')).toEqual({ name: 'x', description: 'y' });
++  });
++  it('sem frontmatter devolve vazio', () => {
++    expect(parseFrontmatter('# título')).toEqual({});
++  });
++});
++
++describe('readRoster', () => {
++  it('lista subagentes e skills do projeto em ordem de nome', () => {
++    const d = project();
++    mkdirSync(join(d, '.claude', 'agents'), { recursive: true });
++    writeFileSync(join(d, '.claude', 'agents', 'b.md'), '---\nname: zeta\ndescription: Z\n---\n');
++    writeFileSync(join(d, '.claude', 'agents', 'alfa.md'), 'sem frontmatter');
++    writeFileSync(join(d, '.claude', 'agents', 'LICENSE.txt'), 'x');
++    mkdirSync(join(d, '.claude', 'skills', 'minha-skill'), { recursive: true });
++    writeFileSync(join(d, '.claude', 'skills', 'minha-skill', 'SKILL.md'), '---\nname: minha-skill\ndescription: S\n---\n');
++    writeFileSync(join(d, '.claude', 'skills', 'SKILL.md'), 'arquivo solto não conta');
++    expect(readRoster(d)).toEqual({
++      agents: [{ name: 'alfa' }, { name: 'zeta', description: 'Z' }],
++      skills: [{ name: 'minha-skill', description: 'S' }],
++    });
++  });
++  it('pasta inexistente devolve listas vazias', () => {
++    expect(readRoster(join(project(), 'nao-existe'))).toEqual({ agents: [], skills: [] });
++  });
++});
++
++describe('RosterCache', () => {
++  it('guarda pela validade e omite pastas sem equipe', () => {
++    let t = 0;
++    let reads = 0;
++    const team = { agents: [{ name: 'a' }], skills: [] };
++    const cache = new RosterCache(() => t, (dir) => (reads++, dir === '/com' ? team : { agents: [], skills: [] }), 1000);
++    expect(cache.get('/com')).toEqual(team);
++    expect(cache.get('/com')).toEqual(team);
++    expect(reads).toBe(1);
++    t = 1000;
++    cache.get('/com');
++    expect(reads).toBe(2);
++    expect(cache.get('/sem')).toBeUndefined();
++  });
++});
++
++describe('mapProjectDir', () => {
++  const map = parseProjectMap(String.raw`C:\Users\fulano\Documents\meu projeto=>/projetos/imobi; /x => /y`);
++  it('troca o começo do caminho do Windows pela pasta montada', () => {
++    expect(mapProjectDir(String.raw`C:\Users\fulano\Documents\meu projeto\escritorio\diretoria`, map)).toBe('/projetos/imobi/escritorio/diretoria');
++    expect(mapProjectDir('c:/users/fulano/documents/meu projeto', map)).toBe('/projetos/imobi');
++  });
++  it('não mexe em pasta fora do mapa nem em prefixo parcial', () => {
++    expect(mapProjectDir(String.raw`C:\habblaud`, map)).toBe(String.raw`C:\habblaud`);
++    expect(mapProjectDir('/xy/z', map)).toBe('/xy/z');
++    expect(mapProjectDir('/x/z', map)).toBe('/y/z');
++  });
++  it('sem mapa devolve igual', () => {
++    expect(mapProjectDir(String.raw`C:\a`, parseProjectMap(undefined))).toBe(String.raw`C:\a`);
++  });
++});
+diff --git a/server/model/roster.ts b/server/model/roster.ts
+new file mode 100644
+index 0000000..3117e57
+--- /dev/null
++++ b/server/model/roster.ts
+@@ -0,0 +1,151 @@
++// Equipe cadastrada de uma sala: os subagentes (<pasta>/.claude/agents/*.md) e as skills (<pasta>/.claude/skills/*/SKILL.md)
++// do projeto, mesmo quando ninguém está rodando. Lê só o frontmatter (name/description) e guarda por alguns segundos,
++// para o snapshot não ir ao disco a cada mudança.
++import { readdirSync, readFileSync, statSync } from 'node:fs';
++import { basename, join } from 'node:path';
++import type { RoomRoster, RosterEntry } from '../../shared/types';
++
++/** Tempo que uma leitura vale antes de olhar o disco de novo. */
++export const ROSTER_TTL_MS = 30_000;
++/** Descrições longas (skills chegam a ter parágrafos) são cortadas aqui. */
++const MAX_DESCRIPTION = 240;
++/** Limite de itens por lista, para uma pasta estranha não inflar o snapshot. */
++const MAX_ENTRIES = 200;
++/** O frontmatter fica no começo do arquivo: não precisa ler tudo. */
++const MAX_READ = 16 * 1024;
++
++/** Lê `name` e `description` do frontmatter YAML (só valores de uma linha, com ou sem aspas). */
++export function parseFrontmatter(text: string): { name?: string; description?: string } {
++  const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---/.exec(text);
++  if (!m) return {};
++  const out: { name?: string; description?: string } = {};
++  for (const line of m[1].split(/\r?\n/)) {
++    const kv = /^(name|description):\s*(.*)$/.exec(line);
++    if (!kv) continue;
++    let v = kv[2].trim();
++    if (v.length >= 2 && ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'")))) {
++      v = v.slice(1, -1).replace(/\\"/g, '"').replace(/''/g, "'");
++    }
++    if (v && v !== '|' && v !== '>') out[kv[1] as 'name' | 'description'] = v;
++  }
++  return out;
++}
++
++function entryFrom(file: string, fallback: string): RosterEntry | null {
++  let text: string;
++  try {
++    text = readFileSync(file, 'utf8').slice(0, MAX_READ);
++  } catch {
++    return null;
++  }
++  const fm = parseFrontmatter(text);
++  const name = (fm.name || fallback).trim();
++  if (!name) return null;
++  const description = fm.description ? (fm.description.length > MAX_DESCRIPTION ? `${fm.description.slice(0, MAX_DESCRIPTION - 1)}…` : fm.description) : undefined;
++  return description ? { name, description } : { name };
++}
++
++function list(dir: string): string[] {
++  try {
++    return readdirSync(dir);
++  } catch {
++    return [];
++  }
++}
++
++const byName = (a: RosterEntry, b: RosterEntry) => a.name.localeCompare(b.name, 'pt-BR');
++
++/** Lê a equipe da pasta agora (sem cache). Pasta sem agentes nem skills devolve listas vazias. */
++export function readRoster(projectDir: string): RoomRoster {
++  const agentsDir = join(projectDir, '.claude', 'agents');
++  const skillsDir = join(projectDir, '.claude', 'skills');
++  const agents: RosterEntry[] = [];
++  for (const f of list(agentsDir)) {
++    if (agents.length >= MAX_ENTRIES) break;
++    if (!f.toLowerCase().endsWith('.md')) continue;
++    const e = entryFrom(join(agentsDir, f), basename(f, '.md'));
++    if (e) agents.push(e);
++  }
++  const skills: RosterEntry[] = [];
++  for (const d of list(skillsDir)) {
++    if (skills.length >= MAX_ENTRIES) break;
++    const dir = join(skillsDir, d);
++    try {
++      if (!statSync(dir).isDirectory()) continue;
++    } catch {
++      continue;
++    }
++    const e = entryFrom(join(dir, 'SKILL.md'), d);
++    if (e) skills.push(e);
++  }
++  return { agents: agents.sort(byName), skills: skills.sort(byName) };
++}
++
++/** Cache por pasta com validade curta. `now` e `read` são injetáveis para testes. */
++export class RosterCache {
++  private cache = new Map<string, { at: number; roster: RoomRoster }>();
++
++  constructor(
++    private readonly now: () => number = Date.now,
++    private readonly read: (dir: string) => RoomRoster = readRoster,
++    private readonly ttl = ROSTER_TTL_MS,
++  ) {}
++
++  /** Equipe da pasta, ou undefined quando não há agentes nem skills cadastrados. */
++  get(projectDir: string): RoomRoster | undefined {
++    const now = this.now();
++    let hit = this.cache.get(projectDir);
++    if (!hit || now - hit.at >= this.ttl) {
++      hit = { at: now, roster: this.read(projectDir) };
++      this.cache.set(projectDir, hit);
++    }
++    const r = hit.roster;
++    return r.agents.length || r.skills.length ? { agents: r.agents.map((e) => ({ ...e })), skills: r.skills.map((e) => ({ ...e })) } : undefined;
++  }
++
++  /** Esquece pastas que não estão mais no escritório. */
++  retain(dirs: Iterable<string>): void {
++    const keep = new Set(dirs);
++    for (const k of [...this.cache.keys()]) if (!keep.has(k)) this.cache.delete(k);
++  }
++}
++
++/**
++ * Traduz a pasta do host para a pasta montada no container (HABBLAUD_PROJECT_MAP), para o roster achar
++ * `.claude/agents` quando o Habblaud roda no Docker e as sessões registram caminhos do Windows ou do Mac.
++ * Formato: `<pasta do host>=><pasta no container>`, vários separados por `;`. A comparação ignora maiúsculas e
++ * aceita `\` ou `/`. Sem regra que case, devolve o caminho como veio.
++ */
++export function parseProjectMap(raw: string | undefined): Array<{ from: string; to: string }> {
++  if (!raw?.trim()) return [];
++  const norm = (p: string) => p.trim().replace(/\\/g, '/').replace(/\/+$/, '');
++  return raw
++    .split(';')
++    .map((pair) => pair.split('=>'))
++    .filter((p) => p.length === 2 && p[0].trim() && p[1].trim())
++    .map(([from, to]) => ({ from: norm(from).toLowerCase(), to: norm(to) }))
++    .sort((a, b) => b.from.length - a.from.length);
++}
++
++/**
++ * Salas fixas (HABBLAUD_FIXED_ROOMS): pastas separadas por `;`. Caminho do Windows escrito com `/` volta para `\`,
++ * que é como o Claude Code grava o cwd das sessões (e o id da sala tem de bater com ele).
++ */
++export function parseFixedRooms(raw: string | undefined): string[] {
++  if (!raw?.trim()) return [];
++  return raw
++    .split(';')
++    .map((p) => p.trim().replace(/[\\/]+$/, ''))
++    .filter(Boolean)
++    .map((p) => (/^[a-z]:[\\/]/i.test(p) ? p.replace(/\//g, '\\') : p));
++}
++
++export function mapProjectDir(dir: string, map: Array<{ from: string; to: string }>): string {
++  if (!map.length) return dir;
++  const d = dir.replace(/\\/g, '/');
++  const low = d.toLowerCase();
++  for (const { from, to } of map) {
++    if (low === from || low.startsWith(from + '/')) return to + d.slice(from.length);
++  }
++  return dir;
++}
+diff --git a/shared/locales/en.ts b/shared/locales/en.ts
+index 46e8fc7..eb762ca 100644
+--- a/shared/locales/en.ts
++++ b/shared/locales/en.ts
+@@ -3273,4 +3273,14 @@ export const EN: Readonly<Record<string, string>> = {
+   "Carimbo deixado na portaria: {0}": "Stamp left at the front desk: {0}",
+   "Entre no prédio ou chegue mais perto da porta para carimbar.": "Go into the building or get closer to the door to stamp.",
+   "O carimbo não foi deixado. Tente de novo.": "The stamp wasn't left. Try again.",
++  "agente cadastrado": "registered agent",
++  "agentes cadastrados": "registered agents",
++  "skill": "skill",
++  "skills": "skills",
++  "Equipe cadastrada na pasta da sala (.claude/agents e .claude/skills). Clique para ver.": "Team registered in the room's folder (.claude/agents and .claude/skills). Click to see.",
++  "Skills": "Skills",
++  "cadastrado": "registered",
++  "cadastrados": "registered",
++  "Subagentes cadastrados nas salas (.claude/agents), mesmo parados": "Subagents registered in the rooms (.claude/agents), even when idle",
++  "Skills cadastradas nas salas (.claude/skills)": "Skills registered in the rooms (.claude/skills)",
+ };
+diff --git a/shared/locales/es.ts b/shared/locales/es.ts
+index 0e07979..fa83cfa 100644
+--- a/shared/locales/es.ts
++++ b/shared/locales/es.ts
+@@ -3274,4 +3274,14 @@ export const ES: Readonly<Record<string, string>> = {
+   "Carimbo deixado na portaria: {0}": "Sello dejado en la recepción: {0}",
+   "Entre no prédio ou chegue mais perto da porta para carimbar.": "Entra al edificio o acércate más a la puerta para sellar.",
+   "O carimbo não foi deixado. Tente de novo.": "El sello no se dejó. Inténtalo de nuevo.",
++  "agente cadastrado": "agente registrado",
++  "agentes cadastrados": "agentes registrados",
++  "skill": "skill",
++  "skills": "skills",
++  "Equipe cadastrada na pasta da sala (.claude/agents e .claude/skills). Clique para ver.": "Equipo registrado en la carpeta de la sala (.claude/agents y .claude/skills). Haz clic para ver.",
++  "Skills": "Skills",
++  "cadastrado": "registrado",
++  "cadastrados": "registrados",
++  "Subagentes cadastrados nas salas (.claude/agents), mesmo parados": "Subagentes registrados en las salas (.claude/agents), incluso parados",
++  "Skills cadastradas nas salas (.claude/skills)": "Skills registradas en las salas (.claude/skills)",
+ };
+diff --git a/shared/locales/fr.ts b/shared/locales/fr.ts
+index 7e27d0e..4d03870 100644
+--- a/shared/locales/fr.ts
++++ b/shared/locales/fr.ts
+@@ -3290,4 +3290,14 @@ export const FR: Readonly<Record<string, string>> = {
+   "Carimbo deixado na portaria: {0}": "Tampon laissé à l'accueil : {0}",
+   "Entre no prédio ou chegue mais perto da porta para carimbar.": "Entrez dans l'immeuble ou approchez-vous de la porte pour tamponner.",
+   "O carimbo não foi deixado. Tente de novo.": "Le tampon n'a pas été laissé. Réessayez.",
++  "agente cadastrado": "agent enregistré",
++  "agentes cadastrados": "agents enregistrés",
++  "skill": "skill",
++  "skills": "skills",
++  "Equipe cadastrada na pasta da sala (.claude/agents e .claude/skills). Clique para ver.": "Équipe enregistrée dans le dossier de la salle (.claude/agents et .claude/skills). Cliquez pour voir.",
++  "Skills": "Skills",
++  "cadastrado": "enregistré",
++  "cadastrados": "enregistrés",
++  "Subagentes cadastrados nas salas (.claude/agents), mesmo parados": "Sous-agents enregistrés dans les salles (.claude/agents), même à l'arrêt",
++  "Skills cadastradas nas salas (.claude/skills)": "Skills enregistrées dans les salles (.claude/skills)",
+ };
+diff --git a/shared/types.ts b/shared/types.ts
+index 6c8cde9..31e6c02 100644
+--- a/shared/types.ts
++++ b/shared/types.ts
+@@ -207,6 +207,23 @@ export interface RoomInfo {
+   createdAt: number;
+   /** Efeito visual temporário na sala (eventos do GitHub detectados nos transcripts; ver shared/github.ts). */
+   effect?: RoomEffect;
++  /**
++   * Equipe cadastrada no projeto (subagentes em .claude/agents e skills em .claude/skills), mesmo parados.
++   * Ausente quando a pasta não tem nenhum dos dois (ou o servidor não enxerga a pasta, como no Docker).
++   */
++  roster?: RoomRoster;
++}
++
++/** Um subagente ou skill cadastrado: nome e descrição do frontmatter. */
++export interface RosterEntry {
++  name: string;
++  description?: string;
++}
++
++/** Subagentes e skills cadastrados numa sala (ver server/model/roster.ts). */
++export interface RoomRoster {
++  agents: RosterEntry[];
++  skills: RosterEntry[];
+ }
+ 
+ /**
