@@ -17,7 +17,7 @@ try {
         if ($a -match '(^|/)(\.env(\..+)?|[^/]+\.env|config\.local\.env)$' -and $a -notmatch '\.exemplo$|exemplo\.env$') {
             $achados += "arquivo proibido: $a"
         }
-        if ($a -match '(^|/)(perfil-navegador|rostos|capturas)/') { $achados += "pasta de dados pessoais: $a" }
+        if ($a -match '(^|/)(perfil-[^/]+|rostos|capturas|locutores|backup-[^/]+)/') { $achados += "pasta de dados pessoais: $a" }
     }
 
     $padroes = @{

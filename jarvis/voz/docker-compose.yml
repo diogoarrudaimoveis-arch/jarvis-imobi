@@ -1,5 +1,7 @@
-# Jarvis Imobi · tela do Jarvis em http://localhost:8765
+# Jarvis Imobi · tela do Jarvis em http://localhost:8765 (responsiva: PC, tablet e celular)
 # Microfone e alto-falante ficam no Windows (jarvis_claude.py), que envia o estado para cá.
+# Navegador ao vivo: a página da tela conecta direto no Chrome do Jarvis (navegador-sempre.ps1, porta 9333
+# só em 127.0.0.1, que aceita apenas esta tela como origem). O container não acessa o Chrome nem a rede.
 name: jarvis
 services:
   jarvis-hud:
@@ -19,3 +21,9 @@ services:
       - no-new-privileges:true
     mem_limit: 64m
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/health',timeout=3).status==200 else 1)"]
+      interval: 30s
+      timeout: 4s
+      start_period: 5s
+      retries: 3

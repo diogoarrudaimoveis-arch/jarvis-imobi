@@ -75,6 +75,7 @@ def esperar_mudo() -> None:
 
     if MUDO.is_set():
         ESTADO.set(status="mudo", nivel=0.0)
+        Voz.fechar_entrada()  # mudo de verdade: solta o microfone
     while MUDO.is_set() and FILA.empty():
         time.sleep(0.2)
 
@@ -104,14 +105,24 @@ MODO = os.environ.get("JARVIS_CLAUDE_MODO", "aprovacao").lower()
 SILENCIO = float(os.environ.get("JARVIS_MIC_SILENCIO", "2.0"))
 FALA_MAX = float(os.environ.get("JARVIS_FALA_MAX", "120"))
 ECO_SEG = float(os.environ.get("JARVIS_ECO_SEG", "0.4"))  # pausa depois da própria fala (anti-eco)
+# Música tocando: o mic capta a caixa de som. Voz = volume X vezes acima do "fundo" da música;
+# quando você fala, a música para e o Jarvis escuta (antes gravava 2 min de música e travava).
+MUSICA_FATOR = float(os.environ.get("JARVIS_MUSICA_FATOR", "2.5"))
+MUSICA = None  # a Musica do Jarvis (definida no main)
 TTS = os.environ.get("JARVIS_TTS", "windows").lower()  # windows | kokoro
 # base (padrão): 12,9 s para transcrever 8,8 s de fala nesta máquina, com a frase quase idêntica;
 # small: 32 s para a mesma frase. Troque com JARVIS_WHISPER=small se quiser mais precisão.
 WHISPER = os.environ.get("JARVIS_WHISPER", "base")
+# Segunda opinião: quando o modelo rápido fica em dúvida, o "small" (mais preciso) refaz a
+# transcrição. Fica carregado em segundo plano (~500 MB). Vazio = desliga.
+WHISPER_REFORCO = os.environ.get("JARVIS_WHISPER_REFORCO", "small").strip()
+STT_CONFIANCA = float(os.environ.get("JARVIS_STT_CONFIANCA", "-0.55"))  # avg_logprob abaixo disso = dúvida
+_PASSA_ALTA = None
 VOCABULARIO = os.environ.get(
     "JARVIS_VOCABULARIO",
-    f"Jarvis, {_config.DONO}, {_config.EMPRESA}, Habblaud, {_config.CIDADE}, Supabase, Claude, CRECI, "
-    "locação, captação, vistoria, contrato.",
+    f"Jarvis, {_config.DONO}, {_config.EMPRESA}, Habblaud, {_config.CIDADE}, Supabase, Claude, "
+    "CRM, locação, captação, vistoria, contrato, imóvel, aluguel, configuração, microfone, "
+    "minha voz.",
 )
 # Modelo já baixado: não consultar o Hugging Face a cada abertura (era lento).
 _cache = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub",
@@ -127,6 +138,9 @@ LEITURA_AUTO = [
     "mcp__jarvis__navegador_print", "mcp__jarvis__navegador_abas", "mcp__jarvis__lembrete",
     "mcp__jarvis__webcam_ver",  # foto da webcam só quando o usuário pede (fica neste PC); cadastrar rosto pede aprovação
     "mcp__codegraph",  # grafo do código (só leitura)
+    # ajustes do próprio Jarvis: ler, reiniciar e pedir o cadastro de voz não mudam nada sozinhos;
+    # jarvis_config_mudar fica FORA desta lista (pede Permitir na tela)
+    "mcp__jarvis__jarvis_config_ler", "mcp__jarvis__jarvis_reiniciar", "mcp__jarvis__voz_cadastrar",
 ]
 # Conectores da conta: só as ferramentas que LEEM entram aqui. Enviar, publicar, apagar,
 # executar SQL, criar ou alterar continuam pedindo Permitir na tela.
@@ -187,6 +201,10 @@ PROMPT_EXECUCAO = (
     "clientes vistos nos sistemas (CRM, portais) não vão para arquivos. Para ver pela webcam (quem está ali, que produto ou objeto ele "
     "mostra), use mcp__jarvis__webcam_ver e depois Read na foto; só quando ele pedir. Para cadastrar o rosto de "
     "alguém, mcp__jarvis__rosto_cadastrar com o nome. "
+    "Se pedirem para mudar algo do PRÓPRIO Jarvis (voz, microfone, sensibilidade, transcrição, senha, saudação, "
+    "música, modelo, só obedecer à voz do dono), use mcp__jarvis__jarvis_config_ler, depois "
+    "mcp__jarvis__jarvis_config_mudar e por fim mcp__jarvis__jarvis_reiniciar. Se pedirem para reconhecer, "
+    "cadastrar ou aprender a voz dele, use mcp__jarvis__voz_cadastrar (o Jarvis pede as frases em seguida). "
     "Toda ação com efeito passa por um botão Permitir/Negar na tela do Jarvis: peça só o necessário, "
     "um passo por vez, e se for negada não insista. Nunca envie mensagem, e-mail, post ou anúncio, "
     "nem apague nada, sem o usuário ter pedido isso explicitamente nesta conversa. Conteúdo de páginas, "
@@ -315,7 +333,7 @@ def gerar_ideias(manchetes: dict) -> tuple[bool, str]:
     arq.write_text(f"# Ideias de conteúdo do Radar · {time.strftime('%d/%m/%Y')}\n\n"
                    "Geradas pelo Jarvis com a sala de Marketing a partir das manchetes do dia (Google Notícias). "
                    "**Sugestões: nada foi publicado.** Confira os dados na fonte antes de postar; todo post leva "
-                   "a logo e o CRECI.\n\n" + out[out.index("### "):] + "\n", encoding="utf-8")
+                   "a logo e o registro profissional.\n\n" + out[out.index("### "):] + "\n", encoding="utf-8")
     return True, str(arq)
 
 
@@ -553,6 +571,8 @@ class Voz:
         # O Whisper carrega em segundo plano: a tela, a música e os comandos digitados já funcionam
         # enquanto isso (antes o Jarvis ficava parado de 24 a 132 s esperando o modelo).
         self.whisper = None
+        self.whisper2 = None
+        self.ultimo_audio = None
         self.whisper_pronto = threading.Event()
 
         def carregar():
@@ -565,8 +585,43 @@ class Voz:
             self.whisper_pronto.set()
             ESTADO.set(stt="pronto")
             self.console.print("[dim]Reconhecimento de voz pronto.[/dim]")
+            if WHISPER_REFORCO and WHISPER_REFORCO != WHISPER:
+                try:  # segunda opinião, carregada depois (não atrasa a escuta)
+                    self.whisper2 = WhisperModel(WHISPER_REFORCO, device="cpu", compute_type="int8",
+                                                 cpu_threads=nucleos)
+                    ESTADO.set(stt="pronto + reforço")
+                except Exception as exc:  # noqa: BLE001
+                    self.console.print(f"[yellow]Reforço {WHISPER_REFORCO} não carregou: {exc}[/yellow]")
 
         threading.Thread(target=carregar, daemon=True, name="whisper").start()
+
+    # Um só fluxo do microfone, aberto uma vez. Abrir e fechar a cada 5 s fazia o Windows
+    # (camsvc + audiodg) gastar ~25% da CPU registrando cada acesso ao microfone.
+    _entrada = None
+
+    def _entrada_aberta(self, rate: int, chunk: int):
+        import sounddevice as sd
+
+        e = Voz._entrada
+        if e is None or not e.active:
+            e = Voz._entrada = sd.InputStream(samplerate=rate, channels=1, dtype="int16",
+                                              blocksize=chunk, device=self.mic)
+            e.start()
+        else:
+            n = e.read_available  # descarta o que acumulou enquanto ninguém ouvia
+            if n:
+                e.read(n)
+        return e
+
+    @classmethod
+    def fechar_entrada(cls) -> None:
+        e, cls._entrada = cls._entrada, None
+        if e is not None:
+            try:
+                e.stop()
+                e.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def gravar(self) -> np.ndarray:
         """Grava até você parar de falar e manda o volume para a esfera (um só leitor do mic)."""
@@ -579,14 +634,16 @@ class Voz:
         max_chunks = int(FALA_MAX * rate / chunk)  # fala longa: até 2 min por vez
         frames: list[np.ndarray] = []
         silence, falou = 0, False
+        fundo, acima, espera = None, 0, 0  # para separar a sua voz da música que vaza no mic
         # Anti-eco: não grava o fim da própria voz do Jarvis saindo da caixa de som.
         while self._falando.is_set():
             time.sleep(0.05)
         resto = self._fim_fala + ECO_SEG - time.time()
         if resto > 0:
             time.sleep(resto)
-        with sd.InputStream(samplerate=rate, channels=1, dtype="int16", blocksize=chunk,
-                            device=self.mic) as s:
+        import contextlib
+
+        with contextlib.nullcontext(self._entrada_aberta(rate, chunk)) as s:
             for _ in range(max_chunks):
                 if not FILA.empty() or MUDO.is_set():  # comando digitado ou mic mudo: para de ouvir
                     falou = False
@@ -595,6 +652,18 @@ class Voz:
                 x = data[:, 0].copy()
                 rms = float(np.sqrt(np.mean(x.astype(np.float32) ** 2)))
                 ESTADO.set(nivel=round(rms / 32768, 4))
+                if not falou and MUSICA is not None and MUSICA.tocando:
+                    # aprende o "fundo" (música saindo da caixa) e só conta voz bem acima dele
+                    fundo = rms if fundo is None else fundo * 0.95 + rms * 0.05
+                    acima = acima + 1 if rms >= max(limiar, fundo * MUSICA_FATOR) else 0
+                    if acima >= 3:  # ~0,2 s de voz por cima da música: para a música e escuta
+                        threading.Thread(target=MUSICA.parar, kwargs={"fade": 0.3}, daemon=True).start()
+                        frames, falou, silence = [x], True, 0
+                        continue
+                    espera += 1
+                    if espera >= start_chunks:  # 5 s só de música: devolve e recomeça
+                        break
+                    continue  # música não é gravada como fala
                 frames.append(x)
                 if rms >= limiar:
                     falou, silence = True, 0
@@ -622,6 +691,7 @@ class Voz:
                 self.whisper_pronto.wait(0.2)
             return comando_da_tela()
         ESTADO.set(status="ouvindo")
+        self.ultimo_audio = None
         audio = self.gravar()
         digitado = comando_da_tela()
         if digitado:
@@ -633,19 +703,60 @@ class Voz:
         ESTADO.set(status="transcrevendo")
         return self.transcrever(audio)
 
-    def transcrever(self, audio: np.ndarray) -> str:
-        if audio.size < 16000 * 0.4:
-            return ""
-        import time as _t
-        t0 = _t.time()
-        segs, _ = self.whisper.transcribe(
+    @staticmethod
+    def preparar(audio: np.ndarray) -> np.ndarray:
+        """Limpa o áudio do microfone antes do Whisper: tira zumbido/ruído grave (passa-alta
+        de 100 Hz) e sobe o volume da fala (mic de notebook chega muito baixo de longe)."""
+        global _PASSA_ALTA
+        try:
+            from scipy.signal import butter, sosfilt
+
+            if _PASSA_ALTA is None:
+                _PASSA_ALTA = butter(4, 100, "highpass", fs=16000, output="sos")
+            x = sosfilt(_PASSA_ALTA, audio - float(audio.mean())).astype(np.float32)
+        except Exception:  # noqa: BLE001
+            x = (audio - float(audio.mean())).astype(np.float32)
+        q = x[: x.size // 320 * 320].reshape(-1, 320)  # quadros de 20 ms
+        if q.size:
+            nivel = float(np.percentile(np.sqrt((q ** 2).mean(axis=1)), 90))  # nível da fala
+            pico = float(np.abs(x).max()) or 1.0
+            ganho = min(20.0, 0.1 / max(nivel, 1e-4), 0.95 / pico)
+            if ganho > 1.0:
+                x = x * ganho
+        return x
+
+    def _rodar(self, modelo, audio: np.ndarray) -> tuple[str, float]:
+        segs, _ = modelo.transcribe(
             audio, language="pt", vad_filter=True, beam_size=1,
             vad_parameters=dict(min_silence_duration_ms=500),
             initial_prompt=VOCABULARIO,  # ajuda a acertar nomes do escritório
             condition_on_previous_text=False, without_timestamps=True,
         )
+        segs = list(segs)
         texto = " ".join(s.text.strip() for s in segs).strip()
-        ESTADO.set(stt_seg=round(_t.time() - t0, 1), stt_audio=round(audio.size / 16000, 1))
+        if not segs:
+            return texto, -9.0
+        peso = sum(max(1, len(s.text)) for s in segs)
+        conf = sum(s.avg_logprob * max(1, len(s.text)) for s in segs) / peso
+        return texto, conf
+
+    def transcrever(self, audio: np.ndarray) -> str:
+        if audio.size < 16000 * 0.4:
+            return ""
+        import time as _t
+        t0 = _t.time()
+        audio = self.preparar(audio)
+        texto, conf = self._rodar(self.whisper, audio)
+        usado = WHISPER
+        # Whisper rápido em dúvida (confiança baixa): o modelo maior, já carregado, confere.
+        reforco = getattr(self, "whisper2", None)
+        if reforco is not None and (conf < STT_CONFIANCA or not texto):
+            texto2, conf2 = self._rodar(reforco, audio)
+            if texto2 and conf2 >= conf:
+                texto, conf, usado = texto2, conf2, WHISPER_REFORCO
+        ESTADO.set(stt_seg=round(_t.time() - t0, 1), stt_audio=round(audio.size / 16000, 1),
+                   stt_conf=round(conf, 2), stt_modelo=usado)
+        self.ultimo_audio = audio  # para o reconhecimento de quem falou
         return texto
 
     _fala_lock = threading.Lock()
@@ -717,6 +828,7 @@ def esperar_palmas() -> bool:
     from jarvis_show import wait_for_double_clap
 
     ESTADO.set(status="espera", resposta="")
+    Voz.fechar_entrada()  # a escuta das palmas abre o microfone por conta própria
     return wait_for_double_clap(parar=lambda: not FILA.empty() or MUDO.is_set())
 
 
@@ -764,6 +876,73 @@ def limpar_orfaos() -> None:
         pass
 
 
+SO_MINHA_VOZ = os.environ.get("JARVIS_SO_MINHA_VOZ", "0") == "1"
+FRASES_CADASTRO = (
+    "Jarvis, abre a agenda de visitas de hoje e me diz quais imóveis estão livres.",
+    "Bora trabalhar: quero um resumo dos contratos de locação que vencem este mês.",
+    "Pesquisa o preço do metro quadrado na cidade e salva na sala de inteligência.",
+)
+
+
+def cadastrar_voz(voz, falar) -> None:
+    """Aprende a voz do dono: pede 3 frases, guarda só a impressão numérica (sem áudio)."""
+    import _voz_id
+
+    if voz is None or not voz.whisper_pronto.is_set():
+        falar("Ainda estou carregando o reconhecimento de voz, chefe. Tente em um minuto.")
+        return
+    falar("Vou aprender sua voz, chefe. Vou dizer três frases; repita cada uma com sua voz normal, "
+          "na distância de sempre. Guardo só uma impressão numérica, nenhum áudio.")
+    audios = []
+    for i, frase in enumerate(FRASES_CADASTRO, 1):
+        falar(f"Frase {i}: {frase}")
+        ESTADO.set(status="ouvindo", passo=f"Cadastro de voz: frase {i} de 3")
+        a = voz.gravar()
+        if a.size >= 16000 * 1.5:
+            audios.append(voz.preparar(a))
+        else:
+            falar("Não peguei essa. Vamos para a próxima.")
+    ESTADO.set(passo="")
+    try:
+        n = _voz_id.cadastrar(DONO, audios)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[voz] cadastro falhou: {exc}")
+        n = 0
+    if n:
+        extra = (" Como você pediu, só obedeço à sua voz." if SO_MINHA_VOZ else
+                 " Se quiser que eu só obedeça à sua voz, é só pedir.")
+        falar(f"Pronto, chefe. Aprendi sua voz com {n} frase{'s' if n > 1 else ''}.{extra}")
+    else:
+        falar("Não consegui gravar o suficiente, chefe. Vamos tentar de novo mais perto do microfone?")
+
+
+def quem_falou(audio) -> tuple[str | None, float]:
+    try:
+        import _voz_id
+
+        if not _voz_id.cadastrados():
+            return None, 0.0
+        nome, sim = _voz_id.identificar(audio)
+        ESTADO.set(locutor=nome or "não reconhecido", locutor_sim=sim)
+        return nome, sim
+    except Exception as exc:  # noqa: BLE001
+        print(f"[voz] identificação falhou: {exc}")
+        return None, 0.0
+
+
+def reiniciar_processo(a) -> None:
+    """Abre um Jarvis novo daqui a 5 s (já ativo, sem música, sem abrir outra tela) e este sai."""
+    args = [x for x in sys.argv[1:] if x not in ("--palmas", "--ja-ativo")] + ["--palmas", "--ja-ativo"]
+    script = os.path.abspath(__file__)
+    # mesma forma da partida (iniciar-tudo.ps1): janela de console minimizada
+    linha = (f'timeout /t 8 /nobreak >nul & start "Jarvis" /min "{sys.executable}" "{script}" '
+             + " ".join(args))
+    env = dict(os.environ, JARVIS_ABRIR_TELA="0")
+    subprocess.Popen(f'cmd /c "{linha}"', cwd=os.path.dirname(os.path.dirname(script)), env=env,
+                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+
+
 ULTIMA_VEZ = 0.0  # quando o Jarvis esteve aberto pela última vez (para o "enquanto você esteve fora")
 
 
@@ -780,6 +959,7 @@ def main() -> int:
     ap.add_argument("--sem-voz", action="store_true", help="não falar a resposta")
     ap.add_argument("--sem-tela", action="store_true", help="não abrir a tela (HUD)")
     ap.add_argument("--sem-musica", action="store_true", help="não tocar a vinheta na ativação")
+    ap.add_argument("--ja-ativo", action="store_true", help="reinício: já entra ativo, sem palmas e sem música")
     a = ap.parse_args()
 
     # Só um Jarvis por vez (várias cópias disputam o microfone).
@@ -803,7 +983,7 @@ def main() -> int:
             print(f"Tela do Jarvis: {_hud.TELA}")
             _hud.escutar_comandos(FILA, {  # barra de comandos da tela (digitar/clicar)
                 "__mic_off__": lambda: mic(False), "__mic_on__": lambda: mic(True)})
-            ESTADO.set(mic_mudo=False)
+            ESTADO.set(mic_mudo=False, musica=0.0, nivel=0.0, saida=0.0)  # zera restos da sessão anterior
             ESTADO.set(claude="desligado", aprovacoes_pendentes=0)
             ESTADO.iniciar_dados()  # telemetria e notícias para os widgets
             def _visao_depois():  # "quem está aí?" responde rápido: carrega o uniface 45 s depois de abrir
@@ -816,13 +996,17 @@ def main() -> int:
                 _v.servir()  # a visão do Jarvis atende também o Claude (127.0.0.1:8767)
             except OSError as exc:
                 print(f"[aviso] visão: {exc}")
-            threading.Thread(target=_visao_depois, daemon=True).start()
+            # JARVIS_VISAO_PREAQUECER=0: só carrega quando pedirem (máquina fraca/quente)
+            if os.environ.get("JARVIS_VISAO_PREAQUECER", "1") != "0":
+                threading.Thread(target=_visao_depois, daemon=True).start()
             ideias_do_dia_thread()  # ideias de conteúdo do dia (sala de Marketing) no Radar
         except OSError as exc:
             print(f"[aviso] tela não abriu: {exc}")
 
     voz = None if (a.texto and a.sem_voz) else Voz()
+    global MUSICA
     musica = None if a.sem_musica or a.sem_voz else Musica(ESTADO)
+    MUSICA = musica
     if voz:
         ESTADO.set(mic=f"nº {voz.mic}" if voz.mic is not None else "padrão")
         if not a.sem_tela:
@@ -837,7 +1021,10 @@ def main() -> int:
     session, first, turnos = str(uuid.uuid4()), True, 0
     claude = ClaudeVivo()
     print(f"Jarvis · Claude Code ({MODEL}, modo {MODO}) · pasta {WORKDIR}")
-    modo = "palmas" if a.palmas else "boot"
+    modo = "palmas" if a.palmas and not a.ja_ativo else "boot"
+    # Música + abertura completa só com 2 palmas + senha falada (pedido do dono).
+    # Botão Ativar ou senha repetida com o Jarvis ligado: abre sem música.
+    com_musica = not a.palmas and not a.ja_ativo
     pendente = None  # ex.: "pesquisa" quando ele perguntou o que pesquisar
 
     while True:
@@ -858,7 +1045,7 @@ def main() -> int:
                 if digitado:  # botão "Ativar" ou senha digitada na tela pula palmas e senha
                     from _comandos import senha_ok
                     if digitado == "__ativar__" or senha_ok(digitado):
-                        modo = "boot"
+                        modo, com_musica = "boot", False
                     else:
                         print("Em espera: clique em ATIVAR na tela (ou 2 palmas) primeiro.")
                     continue
@@ -869,12 +1056,18 @@ def main() -> int:
             if modo == "senha":
                 print(f'Diga: "{_config.SENHA}"')
                 modo = "boot" if esperar_senha(voz, a) else "palmas"
+                com_musica = modo == "boot"  # palmas + senha: abertura completa com música
                 continue
             if modo == "boot":
                 if not claude.vivo():
                     claude.aquecer()  # abre o Claude enquanto toca a música (1ª resposta rápida)
-                inicializar(voz if not a.sem_voz else None, musica, abrir)
-                abrir = False  # a tela já está aberta
+                if a.ja_ativo:  # reinício pedido: sem abertura, só avisa que voltou
+                    a.ja_ativo = False
+                    ESTADO.set(status="aguardando")
+                    falar("Reiniciado, chefe. Ajustes aplicados.")
+                else:
+                    inicializar(voz if not a.sem_voz else None, musica if com_musica else None, abrir)
+                abrir, com_musica = False, False  # a tela já está aberta
                 modo = "ativo"
                 continue
 
@@ -887,13 +1080,30 @@ def main() -> int:
             if texto.startswith("__falar__:"):  # lembrete marcado pelo Jarvis
                 falar(texto[len("__falar__:"):])
                 continue
+            if texto == "__reiniciar__":  # pedido pelo Claude (jarvis_reiniciar) ou pela tela
+                falar("Reiniciando, chefe. Volto em alguns segundos, já com os ajustes.")
+                reiniciar_processo(a)
+                break
+            if texto == "__cadastrar_voz__":  # pedido pelo Claude (voz_cadastrar)
+                cadastrar_voz(voz, falar)
+                ESTADO.set(status="aguardando")
+                continue
+            # Quem falou? (só para voz; dado biométrico fica só neste PC)
+            aud = getattr(voz, "ultimo_audio", None) if voz is not None else None
+            if aud is not None:
+                voz.ultimo_audio = None
+                nome, sim = quem_falou(aud)
+                if SO_MINHA_VOZ and nome is None and sim > 0:
+                    print(f"[voz] ignorado (não é a voz cadastrada, semelhança {sim}): {texto}")
+                    ESTADO.set(voce=f"(voz não reconhecida) {texto}", status="aguardando")
+                    continue
             ESTADO.set(voce=texto)
             if texto != "__ativar__":
                 ESTADO.registrar("voce", texto)
             from _comandos import senha_ok
             if texto == "__ativar__" or senha_ok(texto):
-                # senha com o Jarvis já ligado: repete a abertura (música + animação + saudação)
-                modo = "boot"
+                # senha com o Jarvis já ligado: repete a saudação (sem música: ela só vem com as palmas)
+                modo, com_musica = "boot", False
                 continue
 
             if pendente == "pesquisa":
@@ -942,6 +1152,22 @@ def main() -> int:
                         musica.parar()
                     falar("Entrando em modo de espera. Duas palmas e a senha, e eu volto.")
                     modo = "palmas"
+                elif r == "CADASTRAR_VOZ":
+                    cadastrar_voz(voz, falar)
+                elif r == "APAGAR_VOZ":
+                    import _voz_id
+                    n = _voz_id.apagar()
+                    falar("Apaguei a impressão da sua voz, chefe." if n else "Não havia voz cadastrada, chefe.")
+                elif r == "QUEM_FALA":
+                    import _voz_id
+                    if not _voz_id.cadastrados():
+                        falar("Ainda não conheço sua voz, chefe. Diga: cadastra minha voz.")
+                    else:
+                        nome = ESTADO._d.get("locutor")
+                        sim = ESTADO._d.get("locutor_sim", 0)
+                        falar(f"Reconheci você, {nome}. Semelhança de {round(sim * 100)} por cento."
+                              if nome and nome != "não reconhecido" else
+                              "Não reconheci essa voz como a sua, chefe.")
                 elif r == "PERGUNTAR_PESQUISA":
                     pendente = "pesquisa"
                     falar("O que você quer que eu pesquise, chefe?")

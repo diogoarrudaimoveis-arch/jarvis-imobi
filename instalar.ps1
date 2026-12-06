@@ -3,13 +3,17 @@
   Jarvis Imobi · instala a infraestrutura completa de uma vez (Windows 10/11).
 
 .DESCRIPTION
-  1. Programas base pelo winget (só os que faltam): Git, Python 3.13, uv, Node.js LTS, Docker Desktop
+  1. Programas base pelo winget (só os que faltam): Git, Python 3.13, uv, Node.js LTS, Docker Desktop, Google Chrome
   2. Claude Code (npm) · o login da assinatura é você quem faz depois (claude auth login)
   3. Jarvis: OpenJarvis (commit fixo) + a voz/tela/visão deste repositório em $PastaJarvis
-  4. Tela do Jarvis (HUD) no Docker · http://localhost:8765
+  3b. Navegador do Jarvis: Chrome "sempre ligado" (tarefa JarvisNavegador → navegador-sempre.ps1), perfil
+      próprio em $PastaJarvis\voz\perfil-chrome (fora do git), porta de controle 9333 só em 127.0.0.1
+  4. Tela do Jarvis (HUD) no Docker · http://localhost:8765 (responsiva; navegador ao vivo)
   5. Habblaud (escritório virtual) no Docker · http://localhost:4747
   6. CodeGraph (memória de código do Claude) no Docker, sem rede
   7. Partida automática no login do Windows (tarefa JarvisShow → iniciar-tudo.ps1)
+  8. Conferência final: espera os containers ficarem saudáveis (reinicia uma vez o que não subir) e testa
+     a tela e o navegador
 
   Nada aqui pede ou grava senha/chave. Logins (Claude Code, GitHub, sistemas no navegador do Jarvis) são feitos
   por você, na tela de cada serviço.
@@ -29,7 +33,9 @@ param(
     [switch]$SemProgramas,
     [switch]$SemHabblaud,
     [switch]$SemCodeGraph,
-    [switch]$SemTarefa
+    [switch]$SemTarefa,
+    [switch]$SemNavegador,
+    [switch]$Conferir                                # só roda a conferência final (containers, tela, navegador)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,6 +57,55 @@ function Update-Path {
 function Invoke-Etapa([scriptblock]$bloco, [string]$descricao) {
     if ($Verificar) { Write-Host "    ->  $descricao" -ForegroundColor DarkGray; return }
     & $bloco
+}
+function Find-Chrome {
+    @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+      "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+      "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+}
+function Test-Url($url) {
+    try { (Invoke-WebRequest $url -UseBasicParsing -TimeoutSec 4).StatusCode -eq 200 } catch { $false }
+}
+function Get-SaudeContainer($nome) {
+    docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' $nome 2>$null
+}
+function Invoke-Conferencia {
+    # containers: espera até 6 min (o codegraph só fica "healthy" alguns minutos depois de subir);
+    # o que estiver parado ou "unhealthy" no meio do caminho é reiniciado uma vez.
+    $lista = @('jarvis-hud')
+    if (-not $SemHabblaud) { $lista += 'habblaud' }
+    if (-not $SemCodeGraph) { $lista += 'codegraph' }
+    $reiniciados = @{}
+    $relogio = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $faltam = @()
+        foreach ($c in $lista) {
+            $s = Get-SaudeContainer $c
+            if ($s -in 'healthy', 'running') { continue }
+            $faltam += "$c=$(if ($s) { $s } else { 'não existe' })"
+            if ($s -in 'exited', 'unhealthy', 'created' -and -not $reiniciados[$c]) {
+                docker restart $c 2>$null | Out-Null; $reiniciados[$c] = $true; Write-Aviso "$c estava ${s}: reiniciei"
+            }
+        }
+        if (-not $faltam) { break }
+        Start-Sleep 10
+    } while ($relogio.Elapsed.TotalMinutes -lt 6)
+    foreach ($c in $lista) {
+        $s = Get-SaudeContainer $c
+        if ($s -in 'healthy', 'running') { Write-Ok "$c $s" } else { Write-Aviso "$c $s · veja: docker logs $c --tail 50" }
+    }
+    if (Test-Url 'http://127.0.0.1:8765/health') { Write-Ok 'tela do Jarvis respondendo em http://localhost:8765' }
+    else { Write-Aviso 'a tela (http://localhost:8765) não respondeu' }
+    if (-not $SemNavegador) {
+        if (Test-Url 'http://127.0.0.1:9333/json/version') { Write-Ok 'navegador do Jarvis (Chrome) no ar, porta 9333' }
+        else { Write-Aviso 'navegador do Jarvis não respondeu: Start-ScheduledTask JarvisNavegador (log em voz\capturas\navegador-sempre.log)' }
+    }
+}
+
+if ($Conferir) {
+    Write-Host '=== Jarvis Imobi · conferência ===' -ForegroundColor Cyan
+    Invoke-Conferencia
+    return
 }
 
 Write-Host '=== Jarvis Imobi · instalação completa ===' -ForegroundColor Cyan
@@ -79,6 +134,12 @@ foreach ($p in $programas) {
     if ($SemProgramas) { Write-Aviso "$($p.Id) falta (pulado por -SemProgramas)"; continue }
     Invoke-Etapa { winget install --id $p.Id -e --source winget --accept-package-agreements --accept-source-agreements --silent; Update-Path } "winget install $($p.Id)"
 }
+# Google Chrome: o navegador do Jarvis (não é comando no PATH, então conferimos o executável)
+if (-not $SemNavegador) {
+    if (Find-Chrome) { Write-Ok 'Google.Chrome já instalado' }
+    elseif ($SemProgramas) { Write-Aviso 'Google.Chrome falta (pulado por -SemProgramas)' }
+    else { Invoke-Etapa { winget install --id Google.Chrome -e --source winget --accept-package-agreements --accept-source-agreements --silent } 'winget install Google.Chrome' }
+}
 
 # ------------------------------------------------------------------ 2. Claude Code
 Write-Passo 2 'Claude Code'
@@ -97,6 +158,7 @@ Invoke-Etapa {
     Copy-Item -Recurse -Force "$Repo\jarvis\*" $PastaJarvis
     # o git do OpenJarvis ignora os arquivos do Jarvis Imobi
     $exc = "$PastaJarvis\.git\info\exclude"
+    if (-not (Test-Path $exc)) { New-Item -ItemType File -Force $exc | Out-Null }
     foreach ($l in '/voz/', '/iniciar-tudo.ps1', '/jarvis-*.cmd', '/requirements-voz.txt') {
         if (-not (Select-String -Path $exc -SimpleMatch $l -Quiet)) { Add-Content $exc $l }
     }
@@ -115,6 +177,28 @@ Invoke-Etapa {
     New-Item -ItemType Directory -Force $PastaProjeto, "$PastaProjeto\escritorio" | Out-Null
 } "clonar OpenJarvis @$($Versoes.OpenJarvisCommit), copiar jarvis\, uv sync, requirements-voz.txt, config.local.env"
 
+# ------------------------------------------------------------------ 3b. navegador do Jarvis
+if (-not $SemNavegador) {
+    Write-Passo '3b' 'Navegador do Jarvis (Chrome sempre ligado · tarefa JarvisNavegador)'
+    Invoke-Etapa {
+        if (-not (Find-Chrome)) { throw 'Google Chrome não encontrado. Rode de novo sem -SemProgramas ou instale: winget install Google.Chrome' }
+        New-Item -ItemType Directory -Force "$PastaJarvis\voz\capturas" | Out-Null
+        $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -WorkingDirectory "$PastaJarvis\voz" `
+            -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PastaJarvis\voz\navegador-sempre.ps1`""
+        $gat = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+        $cfg = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
+            -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+        Register-ScheduledTask -TaskName 'JarvisNavegador' -Action $acao -Trigger $gat -Settings $cfg `
+            -Description 'Jarvis Imobi: Chrome sempre ligado (logins persistentes, porta 9333 só local)' -Force | Out-Null
+        Start-ScheduledTask -TaskName 'JarvisNavegador'
+        $ok = $false
+        for ($i = 0; $i -lt 12; $i++) { Start-Sleep 5; if (Test-Url 'http://127.0.0.1:9333/json/version') { $ok = $true; break } }
+        if ($ok) { Write-Ok 'Chrome do Jarvis no ar (porta 9333, só neste PC)' }
+        else { Write-Aviso 'o Chrome do Jarvis ainda não respondeu; veja voz\capturas\navegador-sempre.log' }
+        Write-Aviso 'Logins (CRM, portais, redes): na tela do Jarvis, painel Navegador, botão 🔑 Login. Você digita a senha.'
+    } 'registrar a tarefa JarvisNavegador → voz\navegador-sempre.ps1 e abrir o Chrome do Jarvis'
+}
+
 # ------------------------------------------------------------------ 4. Docker
 Write-Passo 4 'Docker Desktop'
 Invoke-Etapa {
@@ -127,7 +211,10 @@ Invoke-Etapa {
 } 'abrir o Docker Desktop e esperar ficar pronto'
 
 Write-Passo 5 'Tela do Jarvis (HUD) · http://localhost:8765'
-Invoke-Etapa { docker compose -f "$PastaJarvis\voz\docker-compose.yml" up -d --build } 'docker compose up (jarvis-hud)'
+Invoke-Etapa {
+    docker compose -f "$PastaJarvis\voz\docker-compose.yml" up -d --build
+    if ($LASTEXITCODE -ne 0) { throw 'docker compose da tela do Jarvis falhou (veja a mensagem acima).' }
+} 'docker compose up --build (jarvis-hud, tela responsiva + navegador ao vivo)'
 
 # ------------------------------------------------------------------ 6. Habblaud
 if (-not $SemHabblaud) {
@@ -180,11 +267,17 @@ if (-not $SemTarefa) {
     } 'registrar a tarefa JarvisShow → iniciar-tudo.ps1'
 }
 
+# ------------------------------------------------------------------ 9. conferência final
+Write-Passo 9 'Conferência final (containers saudáveis, tela e navegador)'
+Invoke-Etapa { Invoke-Conferencia } 'esperar jarvis-hud, habblaud e codegraph saudáveis; testar :8765 e :9333'
+
 Write-Host "`n=== Pronto ===" -ForegroundColor Green
 Write-Host @"
 Próximos passos (só você pode fazer):
   1. claude auth login                      (login da assinatura do Claude Code)
   2. Edite $PastaJarvis\voz\config.local.env (empresa, cidade, frase de ativação, sistemas)
   3. $PastaJarvis\jarvis-voz.cmd             (abre o Jarvis já ativo)  ·  tela: http://localhost:8765
+  4. Na tela, painel Navegador → 🔑 Login: a janela real do Chrome aparece para você entrar nos sistemas
 Habblaud: http://localhost:4747   ·   Mapa do código: $PastaCodeGraph\mapa\index.html
+Conferir de novo depois: .\instalar.ps1 -Conferir
 "@

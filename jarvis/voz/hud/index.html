@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Jarvis Imobi</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!--
   Tela do Jarvis Imobi · v2
   - Várias telas (uma por monitor): ?tela=centro | noticias | nucleo | escritorio | qualquer nome novo
@@ -216,8 +216,11 @@
   .nav .bar button{background:rgba(63,195,255,.1);border:1px solid rgba(90,190,255,.3);color:var(--cyan2);border-radius:6px;padding:3px 8px;cursor:pointer}
   .nav .bar button:hover{background:rgba(63,195,255,.25);color:#fff}
   .nav .bar input{flex:1;min-width:0;background:rgba(0,10,30,.6);border:1px solid rgba(90,190,255,.3);color:#e6f7ff;border-radius:6px;padding:3px 8px;font:12px var(--mono)}
-  .nav .vista{flex:1;min-height:0;overflow:auto;border-radius:8px;background:#000;border:1px solid rgba(90,190,255,.2);position:relative}
-  .nav .vista img{display:block;width:100%;cursor:text;user-select:none;-webkit-user-drag:none}
+  .nav .vista{flex:1;min-height:0;overflow:hidden;border-radius:8px;background:rgba(0,8,20,.55);border:1px solid rgba(90,190,255,.2);position:relative}
+  .nav .vista img{display:block;width:100%;height:100%;object-fit:contain;cursor:text;user-select:none;-webkit-user-drag:none}
+  .abas-nav .xa{display:inline-block;margin-left:6px;padding:0 4px;border-radius:3px;color:var(--dim);font-size:12px;line-height:14px}
+  .abas-nav .xa:hover{background:rgba(255,120,140,.35);color:#fff}
+  .nav .bar button.real.on{background:rgba(255,207,107,.25);border-color:var(--warn);color:#ffe9c2}
   .nav .vista .tecl{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
   .nav .vista:focus-within{outline:2px solid var(--cyan);outline-offset:-2px;box-shadow:0 0 14px rgba(63,195,255,.35)}
   .nav .vista:focus-within:after{content:"⌨ DIGITANDO NA PÁGINA";position:absolute;top:6px;right:8px;font:9px var(--mono);letter-spacing:.12em;color:#001018;background:var(--cyan);padding:2px 6px;border-radius:3px}
@@ -227,6 +230,80 @@
   .passos p:before{content:"✓";position:absolute;left:0;color:var(--ok)}
   .passos p.atual:before{content:"▸";color:var(--warn);animation:pisca 1s infinite}
   @keyframes pisca{50%{opacity:.2}}
+
+  /* =====================================================================
+     RESPONSIVO (só layout; nenhuma lógica muda)
+     - computador (>1024px): peças soltas, arrastáveis, como antes
+     - tablet (641–1024px): peças empilhadas em 2 colunas, com rolagem
+     - celular (≤640px): 1 coluna, botões de 44px, campos com fonte de 16px
+     As peças recebem left/top/width/height do JavaScript; no empilhado o CSS
+     ignora essas posições (!important) sem mexer no que fica salvo.
+     ===================================================================== */
+  html,body{height:100vh;height:100dvh;overflow-x:hidden}
+  .w .bd{overflow-wrap:anywhere}
+  .w .bd table{display:block;max-width:100%;overflow-x:auto}
+  .w .bd img,.w .bd video,.w .bd canvas{max-width:100%}
+  .caption{font-size:clamp(16px,1.6vw + 6px,20px)}
+  #cmdok:empty{display:none}
+
+  @media (max-width:1024px){
+    :root{--base:calc(2.5vh + 66px)}           /* espaço reservado para a barra de comandos */
+    #widgets{position:fixed;top:56px;left:0;right:0;bottom:var(--base);z-index:10;
+      overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;
+      display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:min-content;align-content:start;
+      gap:12px;padding:56px 14px 14px}
+    #widgets:empty{display:none}
+    .w{position:relative!important;left:auto!important;top:auto!important;width:auto!important;
+      height:clamp(240px,38dvh,420px)!important;min-width:0}
+    .w[data-id="navegador"],.w[data-id="canal"]{grid-column:1/-1;height:clamp(320px,60dvh,640px)!important}
+    .w .hd{cursor:default;touch-action:auto;pointer-events:none}   /* arrastar desligado: o toque rola a lista */
+    .w .hd .x{pointer-events:auto}
+    .w .rs,.w .tam{display:none}
+    .caption{z-index:21;bottom:calc(var(--base) + 8px);width:min(640px,90vw);
+      background:rgba(2,10,24,.82);border-radius:12px;padding:6px 12px;min-height:0}
+    .caption:empty{display:none}
+    #aprov{width:90%;max-width:32rem;top:64px;max-height:calc(100dvh - 80px);overflow:auto}
+    #pers{width:min(420px,92vw)}
+  }
+
+  @media (max-width:640px){
+    :root{--base:calc(124px + env(safe-area-inset-bottom))}
+    /* topo: só logo, abas roláveis, relógio e botões */
+    #topo{gap:8px;padding:0 8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right))}
+    #topo .marca b,#topo .marca span{display:none}
+    #topo .marca img{height:26px}
+    #abas button{min-height:36px;padding:8px 10px}
+    #relogio-topo{font-size:13px}
+    .ico{width:44px;height:44px;font-size:16px}
+    #status-box{top:62px}
+    #status{font-size:13px;letter-spacing:.35em}
+    /* peças: uma coluna */
+    #widgets{grid-template-columns:minmax(0,1fr);gap:10px;padding:50px 10px 12px}
+    .w,.w[data-id="navegador"],.w[data-id="canal"]{grid-column:auto}
+    .w{height:clamp(220px,46dvh,400px)!important}
+    .w[data-id="navegador"],.w[data-id="canal"]{height:clamp(320px,64dvh,560px)!important}
+    .w .hd{padding:6px 6px 4px 12px}
+    .w .hd .x{width:44px;height:44px;font-size:18px}
+    .w .bd{padding:4px 10px 10px}
+    .acoes{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}
+    .acoes button,.canal button,.nav .bar button,.sis button,.abas-nav button{min-height:44px}
+    .nav .bar button{min-width:44px}
+    /* campos com 16px: o celular não dá zoom ao tocar */
+    #cmdbar input,.canal input,.nav .bar input,#pers input[type=text]{font-size:16px}
+    /* barra de comandos: campo em cima, botões embaixo */
+    #cmdbar{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100% - 16px);flex-wrap:wrap;gap:6px;padding:6px}
+    #cmdbar input{order:-1;flex:1 0 100%;min-width:0;min-height:44px}
+    #cmdbar button{flex:1 1 0;min-width:44px;min-height:44px;padding:8px 6px}
+    #b-mic span{display:none}
+    #cmdok{flex:1 0 100%;order:-2}
+    .caption{width:calc(100% - 16px);font-size:16px}
+    /* janelas: tela toda */
+    #pers{width:100vw;padding:14px 12px}
+    #pers .btn{min-height:44px}
+    #aprov{width:calc(100% - 16px);top:62px;padding:14px}
+    #aprov button{flex:1 1 100%;min-height:44px}
+    #boot .lines{font-size:12px}
+  }
 </style>
 </head>
 <body>
@@ -421,6 +498,7 @@ const cache = {};   // id → última "chave" renderizada (só redesenha quando 
 
 function px(f, total){ return Math.round(f * total); }
 function renderTudo(){
+  box.querySelectorAll(".w").forEach(w => { if (w._vivo) w._vivo.fechar(); });
   box.innerHTML = ""; for (const k in cache) delete cache[k];
   const t = tela();
   document.body.classList.toggle("sem-orbe", !(t.w.orbe && t.w.orbe.on));
@@ -675,7 +753,84 @@ function montarAtalhos(el){
 }
 
 
-// ---------- navegador próprio do Jarvis (Edge invisível no PC, imagem ao vivo aqui) ----------
+// ---------- navegador do Jarvis (Chrome sempre ligado, navegador-sempre.ps1) ----------
+// AO VIVO: a tela conecta DIRETO no Chrome (protocolo CDP, porta 9333, que só aceita esta tela como origem)
+// e recebe a imagem por Page.startScreencast, em memória (nada é gravado em disco). Clique, rolagem e texto
+// vão pelo mesmo canal: Input.insertText manda o texto todo de uma vez (fim da digitação lenta).
+// Sem conexão direta (Chrome fora do ar, porta fechada), volta ao modo antigo: prints em arquivo + /nav.
+const CDP_PORTA = 9333, NAV_LARG = 1280;
+const TECLAS = {Enter:[13,"Enter","\r"], Backspace:[8,"Backspace"], Tab:[9,"Tab"], Escape:[27,"Escape"],
+  ArrowLeft:[37,"ArrowLeft"], ArrowUp:[38,"ArrowUp"], ArrowRight:[39,"ArrowRight"], ArrowDown:[40,"ArrowDown"],
+  Delete:[46,"Delete"], Home:[36,"Home"], End:[35,"End"], PageUp:[33,"PageUp"], PageDown:[34,"PageDown"]};
+class NavVivo {
+  constructor(img, aoQuadro){ this.img = img; this.aoQuadro = aoQuadro; this.ws = null; this.alvo = ""; this.id = 0; this.meta = null; this.tentou = 0; }
+  ligado(){ return !!(this.ws && this.ws.readyState === 1 && this.meta); }
+  conectar(alvo){
+    if (document.hidden) return;
+    if (alvo === this.alvo && this.ws && this.ws.readyState <= 1) return;
+    if (alvo === this.alvo && Date.now() - this.tentou < 4000) return; // não insiste mais que a cada 4 s
+    this.fechar(); this.alvo = alvo; if (!alvo) return;
+    this.tentou = Date.now();
+    let ws; try { ws = new WebSocket(`ws://127.0.0.1:${CDP_PORTA}/devtools/page/${alvo}`); } catch(e){ return; }
+    this.ws = ws;
+    ws.onopen = () => {
+      this.env("Page.enable"); // cada aba fica na própria janela (fora da tela), então todas desenham
+      this.env("Page.startScreencast", {format:"jpeg", quality:65, maxWidth:1600, maxHeight:1600, everyNthFrame:1});
+    };
+    ws.onmessage = ev => {
+      let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+      if (m.method !== "Page.screencastFrame") return;
+      const p = m.params; this.meta = p.metadata;
+      this.img.src = "data:image/jpeg;base64," + p.data;
+      this.env("Page.screencastFrameAck", {sessionId: p.sessionId});
+      if (this.aoQuadro) this.aoQuadro(p.metadata);
+    };
+    ws.onclose = () => { if (this.ws === ws){ this.ws = null; this.meta = null; } };
+    ws.onerror = () => {};
+  }
+  fechar(){
+    const w = this.ws; this.ws = null; this.meta = null;
+    if (w){ try { if (w.readyState === 1) w.send(JSON.stringify({id:++this.id, method:"Page.stopScreencast"})); } catch(e){} try { w.close(); } catch(e){} }
+  }
+  env(method, params){ if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({id:++this.id, method, params: params || {}})); }
+  px(f){ const m = this.meta; return {x: f.x * m.deviceWidth, y: f.y * m.deviceHeight}; }
+  mouse(f, botao, cliques){
+    const {x, y} = this.px(f), b = botao || "left", c = cliques || 1;
+    this.env("Input.dispatchMouseEvent", {type:"mouseMoved", x, y});
+    this.env("Input.dispatchMouseEvent", {type:"mousePressed", x, y, button:b, clickCount:c});
+    this.env("Input.dispatchMouseEvent", {type:"mouseReleased", x, y, button:b, clickCount:c});
+  }
+  rolar(f, dy){ const {x, y} = this.px(f); this.env("Input.dispatchMouseEvent", {type:"mouseWheel", x, y, deltaX:0, deltaY:dy}); }
+  texto(t){ if (t) this.env("Input.insertText", {text:t}); }
+  tecla(spec){ // "Enter", "Shift+Tab", "Control+a", "Control+Shift+ArrowLeft"…
+    const partes = spec.split("+"), key = partes.pop();
+    if (key === "F5"){ this.env("Page.reload"); return; }
+    const mods = (partes.includes("Alt") ? 1 : 0) | (partes.includes("Control") ? 2 : 0) | (partes.includes("Meta") ? 4 : 0) | (partes.includes("Shift") ? 8 : 0);
+    let vk, code = "", text;
+    if (TECLAS[key]) [vk, code, text] = TECLAS[key];
+    else if (key.length === 1){ const U = key.toUpperCase(); vk = U.charCodeAt(0); code = /[A-Z]/.test(U) ? "Key" + U : /[0-9]/.test(U) ? "Digit" + U : ""; }
+    else return;
+    const base = {modifiers:mods, windowsVirtualKeyCode:vk, nativeVirtualKeyCode:vk, key, code};
+    if (text && !(mods & 7)) this.env("Input.dispatchKeyEvent", {type:"keyDown", ...base, text, unmodifiedText:text});
+    else this.env("Input.dispatchKeyEvent", {type:"rawKeyDown", ...base});
+    this.env("Input.dispatchKeyEvent", {type:"keyUp", ...base});
+  }
+  ir(u){
+    u = u.trim(); if (!u) return;
+    if (!u.includes("://")) u = (u.includes(".") && !u.includes(" ")) ? "https://" + u : "https://www.google.com/search?hl=pt-BR&q=" + encodeURIComponent(u);
+    this.env("Page.navigate", {url:u});
+  }
+  js(expr){ this.env("Runtime.evaluate", {expression:expr}); }
+}
+document.addEventListener("visibilitychange", () => { // janela escondida: para a imagem ao vivo (poupa o PC)
+  if (document.hidden) document.querySelectorAll('.w[data-id="navegador"]').forEach(w => w._vivo && w._vivo.fechar());
+});
+// área útil da imagem (object-fit:contain): o clique cai exatamente no ponto certo da página
+function rectImg(img){
+  const r = img.getBoundingClientRect(), nw = img.naturalWidth || 1, nh = img.naturalHeight || 1;
+  const s = Math.min(r.width / nw, r.height / nh), w = nw * s, h = nh * s;
+  return {left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, width: w, height: h};
+}
 function navPost(o){ return fetch("/nav", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(o)}).catch(()=>{}); }
 function navAba(el){ return el.dataset.aba || (SOLO ? SOLO_ABA : "1"); }
 function montarNavegador(el){
@@ -683,45 +838,68 @@ function montarNavegador(el){
   const navPost = o => fetch("/nav", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({aba: navAba(el), ...o})}).catch(()=>{});
   el.querySelector(".bd").innerHTML = `<div class="nav"><div class="abas-nav"></div>
     <div class="bar"><button data-a="voltar" title="Voltar">←</button><button data-a="avancar" title="Avançar">→</button><button data-a="recarregar" title="Recarregar">⟳</button>
-      <input class="url" placeholder="Endereço ou pesquisa…"><button data-a="ir">Ir</button><button data-a="janela" title="Abrir esta aba numa janela separada (arraste para outro monitor)">⧉</button></div>
+      <input class="url" placeholder="Endereço ou pesquisa…"><button data-a="ir">Ir</button>
+      <button data-a="real" class="real" title="Abre a janela de verdade do Chrome no monitor do PC onde ele roda, para fazer login à mão (senha, código, 2FA). Clique de novo para esconder.">🔑 Login</button>
+      <button data-a="janela" title="Abrir esta aba numa janela separada (arraste para outro monitor)">⧉</button></div>
     <div class="tit"></div>
     <div class="vista"><textarea class="tecl" aria-label="Digitar na página" autocomplete="off" spellcheck="false"></textarea><img alt="" draggable="false" style="display:none"><div class="vazio">Abrindo o navegador do Jarvis…<br>(a primeira vez leva uns segundos)</div></div>
     <div class="bar"><input class="txt" placeholder="Dica: clique na página e digite direto. Esta barra é opcional…"><button data-a="digitar" title="Digita e aperta Enter">⏎</button>
       <button data-a="Backspace" title="Apagar">⌫</button><button data-a="Tab">Tab</button><button data-a="cima" title="Rolar para cima">▲</button><button data-a="baixo" title="Rolar para baixo">▼</button></div></div>`;
-  const q = s => el.querySelector(s), url = q(".url"), txt = q(".txt"), img = q("img");
-  const ir = () => { if (url.value.trim()) navPost({acao:"abrir", url:url.value.trim()}); url.blur(); };
+  const q = s => el.querySelector(s), url = q(".url"), txt = q(".txt"), img = q("img"), vista = q(".vista"), ta = q(".tecl");
+  // proporção do painel = proporção da página no Chrome (largura 1280): sem faixa preta
+  let altPedida = 0, ultimoPedido = 0;
+  const altDoPainel = () => { const r = vista.getBoundingClientRect(); return r.width > 50 && r.height > 50 ? Math.round(NAV_LARG * r.height / r.width) : 0; };
+  const pedirTamanho = () => { const h = altDoPainel(); if (!h) return; altPedida = h; ultimoPedido = Date.now(); navPost({acao:"tamanho", h}); };
+  let tTam = null; new ResizeObserver(() => { clearTimeout(tTam); tTam = setTimeout(pedirTamanho, 350); }).observe(vista);
+  el._pedirTamanho = pedirTamanho;
+  // confere a cada atualização da tela: o painel mudou de tamanho (ou mediu cedo demais)? pede de novo
+  el._checarTamanho = () => { const h = altDoPainel(); if (h && Math.abs(h - altPedida) > 10 && Date.now() - ultimoPedido > 800) pedirTamanho(); };
+  const vivo = el._vivo = new NavVivo(img, meta => {
+    // outra tela mudou o tamanho da aba: corrige (só a janela em uso, para duas telas não brigarem)
+    if (altPedida && Math.abs(meta.deviceHeight - altPedida) > 10 && Date.now() - ultimoPedido > 3000 && document.hasFocus()) pedirTamanho();
+  });
+  const ir = () => { const u = url.value.trim(); if (!u) return; if (vivo.ligado()) vivo.ir(u); else navPost({acao:"abrir", url:u}); url.blur(); };
+  const digitarEnter = () => { if (vivo.ligado()){ vivo.texto(txt.value); vivo.tecla("Enter"); } else navPost({acao:"digitar", texto:txt.value, enter:true}); txt.value = ""; };
   url.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); ir(); } });
-  txt.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); navPost({acao:"digitar", texto:txt.value, enter:true}); txt.value = ""; } });
+  txt.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); digitarEnter(); } });
   el.querySelectorAll(".bar button").forEach(b => b.onclick = () => {
     const a = b.dataset.a;
     if (a === "ir") return ir();
-    if (a === "digitar"){ navPost({acao:"digitar", texto:txt.value, enter:true}); txt.value = ""; return; }
-    if (a === "cima" || a === "baixo") return navPost({acao:"rolar", dir:a});
-    if (a === "Backspace" || a === "Tab") return navPost({acao:"tecla", tecla:a});
+    if (a === "digitar") return digitarEnter();
+    if (a === "cima" || a === "baixo"){ if (vivo.ligado()) vivo.rolar({x:.5, y:.5}, a === "cima" ? -500 : 500); else navPost({acao:"rolar", dir:a}); return; }
+    if (a === "Backspace" || a === "Tab"){ if (vivo.ligado()) vivo.tecla(a); else navPost({acao:"tecla", tecla:a}); return; }
     if (a === "janela") return abrirJanelaNav(navAba(el));
+    if (a === "real"){ const on = !b.classList.contains("on"); b.classList.toggle("on", on); b.textContent = on ? "🔑 Esconder" : "🔑 Login"; return navPost({acao:"janela_real", mostrar:on}); }
+    if (vivo.ligado()){
+      if (a === "voltar") return vivo.js("history.back()");
+      if (a === "avancar") return vivo.js("history.forward()");
+      if (a === "recarregar") return vivo.env("Page.reload");
+    }
     navPost({acao:a});
   });
   // Uso direto, como um navegador normal: clicou na imagem, ela fica em foco (borda acesa) e tudo o que
   // você digita vai para a página: letras, Enter, apagar, setas, Tab, Ctrl+A/C/V, colar.
   // O teclado vai para uma caixa de texto invisível dentro da imagem: assim funciona com acento (ã, ç, ´ ~),
   // com o teclado do acesso remoto (que manda texto pronto, sem "tecla apertada") e com colar (Ctrl+V).
-  const vista = q(".vista"), ta = q(".tecl");
   const focar = () => { try { ta.focus({preventScroll:true}); } catch(e){ ta.focus(); } };
-  const pos = e => { const r = img.getBoundingClientRect(); return {x:(e.clientX - r.left)/r.width, y:(e.clientY - r.top)/r.height}; };
+  const lim = v => Math.max(0, Math.min(1, v));
+  const pos = e => { const r = rectImg(img); return {x: lim((e.clientX - r.left) / r.width), y: lim((e.clientY - r.top) / r.height)}; };
+  const clicar = (p, extra) => { flush(); if (vivo.ligado()) vivo.mouse(p, extra && extra.direito ? "right" : "left", extra && extra.duplo ? 2 : 1); else navPost({acao:"clique", ...p, ...(extra || {})}); };
   // clique = apertou e soltou quase no mesmo lugar (mouse do acesso remoto treme um pouco; arrastar não perde o clique)
   let baixo = null;
   img.addEventListener("pointerdown", e => { if (e.button === 0){ e.preventDefault(); baixo = {x:e.clientX, y:e.clientY, p:pos(e)}; } focar(); });
   img.addEventListener("pointerup", e => {
     if (e.button !== 0 || !baixo) return;
     const longe = Math.hypot(e.clientX - baixo.x, e.clientY - baixo.y) > 12;
-    flush(); navPost({acao:"clique", ...(longe ? pos(e) : baixo.p)}); baixo = null; focar();
+    clicar(longe ? pos(e) : baixo.p); baixo = null; focar();
   });
-  img.addEventListener("dblclick", e => navPost({acao:"clique", duplo:true, ...pos(e)}));
-  img.addEventListener("contextmenu", e => { e.preventDefault(); navPost({acao:"clique", direito:true, ...pos(e)}); focar(); });
+  img.addEventListener("dblclick", e => clicar(pos(e), {duplo:true}));
+  img.addEventListener("contextmenu", e => { e.preventDefault(); clicar(pos(e), {direito:true}); focar(); });
   vista.addEventListener("click", e => { if (e.target !== img) focar(); });
+  // texto: ao vivo vai NA HORA (Input.insertText); no modo antigo junta 120 ms e manda de uma vez
   let buf = "", tBuf = null, compondo = false;
-  const flush = () => { clearTimeout(tBuf); tBuf = null; if (buf){ navPost({acao:"digitar", texto:buf.slice(0,2000)}); buf = ""; } };
-  const pegarTexto = () => { if (compondo) return; const t = ta.value; ta.value = ""; if (t){ buf += t; clearTimeout(tBuf); tBuf = setTimeout(flush, 120); } };
+  const flush = () => { clearTimeout(tBuf); tBuf = null; if (buf){ const t = buf.slice(0, 2000); buf = ""; if (vivo.ligado()) vivo.texto(t); else navPost({acao:"digitar", texto:t}); } };
+  const pegarTexto = () => { if (compondo) return; const t = ta.value; ta.value = ""; if (!t) return; buf += t; if (vivo.ligado()) flush(); else { clearTimeout(tBuf); tBuf = setTimeout(flush, 120); } };
   ta.addEventListener("compositionstart", () => { compondo = true; });
   ta.addEventListener("compositionend", () => { compondo = false; pegarTexto(); });
   ta.addEventListener("input", pegarTexto);
@@ -736,9 +914,14 @@ function montarNavegador(el){
     if (especiais.includes(e.key)) tecla = mod + (e.shiftKey && e.key === "Tab" ? "Shift+Tab" : e.key);
     else if (mod && e.key.length === 1) tecla = mod + (e.shiftKey ? "Shift+" : "") + e.key.toLowerCase();
     if (!tecla) return; // letra comum: deixa cair na caixa (evento "input")
-    e.preventDefault(); pegarTexto(); flush(); navPost({acao:"tecla", tecla});
+    e.preventDefault(); pegarTexto(); flush();
+    if (vivo.ligado()) vivo.tecla(tecla); else navPost({acao:"tecla", tecla});
   });
-  img.addEventListener("wheel", e => { e.preventDefault(); navPost({acao:"rolar", dir: e.deltaY < 0 ? "cima" : "baixo"}); }, {passive:false});
+  img.addEventListener("wheel", e => {
+    e.preventDefault();
+    if (vivo.ligado()) vivo.rolar(pos(e), Math.max(-800, Math.min(800, e.deltaY))); // rolagem suave, no ponto do mouse
+    else navPost({acao:"rolar", dir: e.deltaY < 0 ? "cima" : "baixo"});
+  }, {passive:false});
   img.onload = () => { img.style.display = "block"; q(".vazio").style.display = "none"; };
   navPost({acao:"ver"});
 }
@@ -760,27 +943,45 @@ function avisoJanela(u){
 function abrirJanelaNav(aba, jaAberta){
   return abrirJanela("/?solo=nav&aba=" + encodeURIComponent(aba), "jarvis-nav-" + aba, 1300, 860, jaAberta);
 }
+function trocarAbaNav(el, k){
+  el.dataset.aba = k; el.dataset.ka = ""; el.dataset.pr = "";
+  navPost({acao:"ver", aba:k});
+  if (el._pedirTamanho) el._pedirTamanho(); // a aba nova recebe a proporção deste painel
+  renderNavegador(el);
+}
 function renderNavegador(el){
   const aba = navAba(el), abas = S.nav_abas || {}, info = abas[aba] || (aba === "1" ? {url:S.nav_url, titulo:S.nav_titulo} : {});
-  const pr = S["nav_print_" + aba] || (aba === "1" ? S.nav_print : 0);
   const ka = JSON.stringify(abas) + "|" + aba;
   if (el.dataset.ka !== ka){
     el.dataset.ka = ka;
     const lista = Object.keys(abas).length ? Object.keys(abas) : ["1"];
-    el.querySelector(".abas-nav").innerHTML = lista.map(k => `<button data-k="${esc(k)}" class="${k===aba?"on":""}" title="${esc((abas[k]||{}).url||"")}">${esc(k)} · ${esc(((abas[k]||{}).titulo||"aba "+k).slice(0,22))}</button>`).join("")
+    el.querySelector(".abas-nav").innerHTML = lista.map(k => `<button data-k="${esc(k)}" class="${k===aba?"on":""}" title="${esc((abas[k]||{}).url||"")}">${esc(k)} · ${esc(((abas[k]||{}).titulo||"aba "+k).slice(0,22))}`
+      + (SOLO ? "" : `<span class="xa" data-x="${esc(k)}" title="Fechar esta aba">×</span>`) + `</button>`).join("")
       + (SOLO ? "" : `<button data-k="+" title="Nova aba">＋</button>`);
-    el.querySelectorAll(".abas-nav button").forEach(b => b.onclick = () => {
-      if (b.dataset.k === "+"){ fetch("/nav",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"nova_aba", url:"https://www.bing.com/?cc=br&setlang=pt-br"})}); return; }
-      el.dataset.aba = b.dataset.k; el.dataset.ka = ""; el.dataset.pr = ""; renderNavegador(el);
-      fetch("/nav",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({acao:"ver", aba:b.dataset.k})});
+    el.querySelectorAll(".abas-nav button").forEach(b => b.onclick = e => {
+      const x = e.target.closest(".xa");
+      if (x){ // fechar aba: se for a que está na tela, passa para a vizinha
+        e.stopPropagation();
+        const k = x.dataset.x, i = lista.indexOf(k), viz = lista[i + 1] || lista[i - 1];
+        navPost({acao:"fechar_aba", aba:k});
+        if (k === navAba(el) && viz) trocarAbaNav(el, viz);
+        return;
+      }
+      if (b.dataset.k === "+"){ navPost({acao:"nova_aba", url:"https://www.google.com/"}); return; }
+      trocarAbaNav(el, b.dataset.k);
     });
   }
+  const vivo = el._vivo, alvo = info.alvo || "";
+  if (el._checarTamanho) el._checarTamanho();
+  if (vivo) vivo.conectar(alvo);
+  el.querySelector(".tit").textContent = (info.titulo || "") + "  ·  " + (info.url || "") + (vivo && vivo.ligado() ? "  ·  AO VIVO" : "");
+  const u = el.querySelector(".url"); if (document.activeElement !== u) u.value = info.url || "";
+  if (vivo && vivo.ligado()) return; // a imagem chega sozinha pelo Chrome
+  const pr = S["nav_print_" + aba] || (aba === "1" ? S.nav_print : 0);
   const k = String(pr || "") + "|" + aba;
   if (el.dataset.pr === k) return; el.dataset.pr = k;
   if (!pr) return;
   el.querySelector("img").src = "/nav-" + aba + ".jpg?t=" + pr;
-  el.querySelector(".tit").textContent = (info.titulo || "") + "  ·  " + (info.url || "");
-  const u = el.querySelector(".url"); if (document.activeElement !== u) u.value = info.url || "";
 }
 // ---------- sistemas da imobiliária ----------
 function montarSistemas(el){
@@ -846,7 +1047,7 @@ function camPing(){
 }
 setInterval(camPing, 2000);
 // enquanto o painel está visível, avisa o Jarvis para continuar mandando imagens
-setInterval(() => { if (document.hidden) return; document.querySelectorAll('.w[data-id="navegador"]').forEach(el => navPost({acao:"ver", aba: navAba(el)})); }, 2000);
+setInterval(() => { if (document.hidden) return; document.querySelectorAll('.w[data-id="navegador"]').forEach(el => navPost({acao:"ver", aba: navAba(el), vivo: !!(el._vivo && el._vivo.ligado())})); }, 2000);
 
 // ---------- aprovação: o Jarvis só executa ações com efeito depois do seu clique ----------
 let aprovId = null;
@@ -1016,7 +1217,8 @@ async function ciclo(){
   await poll();
   try { seguirNavegador(); } catch(e){}
   const vivo = ["ouvindo","falando","pensando","senha","boot"].includes(S.status) || (S.musica||0) > 0.002 || booting;
-  setTimeout(ciclo, document.hidden ? 2000 : vivo ? 120 : 500);
+  const pesado = ((S.tele && S.tele.cpu) || 0) >= 80;  // máquina carregada: lê menos vezes
+  setTimeout(ciclo, document.hidden ? 2000 : vivo ? (pesado ? 300 : 180) : (pesado ? 1500 : 800));
 }
 ciclo();
 
@@ -1089,7 +1291,10 @@ let ultFrame = 0;
 function frame(now){
   requestAnimationFrame(frame);
   if (document.body.classList.contains("sem-orbe") || document.hidden) return;   // poupa a CPU
-  if (now - ultFrame < 33) return; ultFrame = now;                                 // ~30 quadros por segundo
+  // modo leve: CPU alta (ou ?leve=1) → ~11 quadros/s e sem brilho; parado → ~15 quadros/s
+  const leve = /[?&]leve=1/.test(location.search) || ((S.tele && S.tele.cpu) || 0) >= 80;
+  const passo = leve ? 90 : ((S.status === "espera" || S.status === "aguardando") ? 66 : 33);
+  if (now - ultFrame < passo) return; ultFrame = now;
   const t = (now - t0)/1000;
   let target = 0.12;
   if (S.status === "ouvindo") target = 0.18 + Math.min(1, (S.nivel||0)*18);
@@ -1120,10 +1325,10 @@ function frame(now){
     }
     cx.closePath();
     cx.strokeStyle = `rgba(${90+k*12},${190+k*5},255,${0.18+energy*0.35})`;
-    cx.lineWidth = (1.2+energy*1.4)*DPR; cx.shadowColor = "#3fc3ff"; cx.shadowBlur = 14*DPR;
+    cx.lineWidth = (1.2+energy*1.4)*DPR; cx.shadowColor = "#3fc3ff"; cx.shadowBlur = leve ? 0 : 14*DPR;
     cx.stroke();
   }
-  cx.shadowBlur = 6*DPR;
+  cx.shadowBlur = leve ? 0 : 6*DPR;
   for (const p of parts){
     p.a += 0.002*p.s*(1+energy*4);
     const rr = R*(1.15 + p.r*0.9 + energy*0.25*Math.sin(t*2+p.a*5));

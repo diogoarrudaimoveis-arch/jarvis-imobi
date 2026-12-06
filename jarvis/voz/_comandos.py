@@ -134,6 +134,12 @@ def _marcador(nome: str) -> Callable[[str], str]:
 
 
 REGRAS: list[tuple[str, str, Callable[[str], str]]] = [
+    # voz do dono (impressão numérica, só neste PC)
+    ("voz_apagar", r"\b(apag\w*|esquec\w*|remov\w*|delet\w*|exclu\w*)\b.*\b(minha voz|a voz do chefe)\b", _marcador("APAGAR_VOZ")),
+    ("voz_cadastrar", r"\b(cadastr\w*|aprend\w*|grav\w*|registr\w*|trein\w*|memoriz\w*|salv\w*)\b.*\b(minha voz|a voz do chefe)\b"
+                      r"|\b(faz\w*|fazer|inicia\w*|ativa\w*|liga\w*)\b.*\breconhecimento (da|de|por) (minha )?voz\b"
+                      r"|^reconhecimento (da|de) (minha )?voz$", _marcador("CADASTRAR_VOZ")),
+    ("voz_quem", r"\bquem (esta|ta|e que esta) falando\b|\b(reconhece|conhece|sabe)\w* (a )?minha voz\b", _marcador("QUEM_FALA")),
     ("mic_off", r"\b(desliga\w*|muta\w*|silencia\w*|fecha\w*|para\w*( de)?)\b.*\b(microfone|mic|ouvir|escutar)\b|^(para de me ouvir|para de escutar|modo silencioso|fica mudo)\b", _marcador("MIC_MUDO")),
     ("musica_on",r"^(toca\w*|toque|liga\w*|coloca\w*|bota\w*|solta\w*|play)\b.*\b(musica|som|vinheta|abertura)\b", _marcador("TOCAR_MUSICA")),
     ("musica_off", r"\b(desliga|desligar|para|parar|pausa|pausar|tira|corta)\b.*\bmusica\b|\bmusica\b.*\b(desliga|para|off)\b", _marcador("DESLIGAR_MUSICA")),

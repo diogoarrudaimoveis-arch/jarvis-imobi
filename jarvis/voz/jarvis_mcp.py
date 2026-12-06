@@ -131,6 +131,9 @@ class Navegador:
         self.abas: dict[str, object] = {}
         self.visto: dict[str, float] = {}  # aba -> última vez que a tela pediu a imagem
         self.ctx = None
+        self.browser = None  # preenchido quando conectado ao navegador sempre ligado (CDP)
+        self.vivo: dict[str, float] = {}  # aba -> última vez que a tela a mostrou AO VIVO (CDP direto, sem print)
+        self._alvos: dict = {}  # página -> id do alvo CDP (a tela do Jarvis conecta direto nele)
 
     def _garantir(self) -> None:
         if self._t is None or not self._t.is_alive():
@@ -150,9 +153,32 @@ class Navegador:
         aba = str(aba or "1")
         p = self.abas.get(aba)
         if (p is None or p.is_closed()) and criar:
-            p = self.ctx.new_page()
+            p = self._nova_pagina()
+            self._tamanho(p)
             self.abas[aba] = p
         return p
+
+    def _nova_pagina(self):
+        """Aba nova. No Chrome sempre ligado cada aba ganha a PRÓPRIA janela, fora da tela: numa janela real o
+        Chrome só desenha a aba da frente, e trazer uma aba para a frente roubaria o foco do teclado no PC."""
+        if self.browser is None:
+            return self.ctx.new_page()
+        b = self.browser.new_browser_cdp_session()
+        try:
+            with self.ctx.expect_page(timeout=10000) as nova:
+                b.send("Target.createTarget", {"url": "about:blank", "newWindow": True, "background": True,
+                                               "left": -32000, "top": -32000, "width": 1300, "height": 900})
+        finally:
+            b.detach()
+        return nova.value
+
+    @staticmethod
+    def _tamanho(p) -> None:
+        # cliques da tela do Jarvis usam frações de 1280x800; o Edge sempre ligado abre em outro tamanho
+        try:
+            p.set_viewport_size({"width": 1280, "height": 800})
+        except Exception:  # noqa: BLE001
+            pass
 
     def nova_aba(self) -> str:
         n = 1
@@ -161,35 +187,88 @@ class Navegador:
         self.pagina(str(n))
         return str(n)
 
+    def _alvo(self, p) -> str:
+        """Id do alvo CDP da página: a tela do Jarvis usa para ver ao vivo e digitar direto no Chrome."""
+        if p not in self._alvos:
+            try:
+                s = self.ctx.new_cdp_session(p)
+                self._alvos[p] = s.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+                s.detach()
+            except Exception:  # noqa: BLE001
+                return ""
+        return self._alvos[p]
+
     def _publicar(self) -> None:
         abas = {}
-        for k, p in sorted(self.abas.items()):
+        for k, p in sorted(self.abas.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 999):
             if p.is_closed():
+                self._alvos.pop(p, None)
                 continue
             try:
-                abas[k] = {"url": p.url, "titulo": p.title()[:80]}
+                abas[k] = {"url": p.url, "titulo": p.title()[:80], "alvo": self._alvo(p) if self.browser else ""}
             except Exception:  # noqa: BLE001
-                abas[k] = {"url": "", "titulo": ""}
+                abas[k] = {"url": "", "titulo": "", "alvo": ""}
         http("/estado", {"nav_abas": abas})
+
+    def _janela_real(self, p, mostrar: bool) -> None:
+        """Traz a janela do Chrome para o monitor (login à mão, 2FA) ou devolve para fora da tela."""
+        if self.browser is None:
+            raise RuntimeError("só funciona com o navegador sempre ligado")
+        b = self.browser.new_browser_cdp_session()
+        try:
+            w = b.send("Browser.getWindowForTarget", {"targetId": self._alvo(p)})["windowId"]
+            b.send("Browser.setWindowBounds", {"windowId": w, "bounds": {"windowState": "normal"}})
+            caixa = {"left": 40, "top": 40, "width": 1320, "height": 900} if mostrar else {"left": -32000, "top": -32000}
+            b.send("Browser.setWindowBounds", {"windowId": w, "bounds": caixa})
+        finally:
+            b.detach()
+        if mostrar:
+            p.bring_to_front()
 
     def _loop(self) -> None:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as pw:
             self.PERFIL.mkdir(exist_ok=True)
-            self.ctx = pw.chromium.launch_persistent_context(
-                str(self.PERFIL), channel="msedge", headless=True,
-                viewport={"width": 1280, "height": 800}, locale="pt-BR")
+            self.abas = {}
+            self.browser = None
+            # 1º: Chrome "sempre ligado" (navegador-sempre.ps1, porta CDP 9333): não fecha quando o Jarvis
+            #     reinicia, então os logins (CRM, redes sociais…) continuam valendo.
+            # 2º (reserva): abre um Edge próprio, como antes, se o serviço não estiver no ar.
+            cdp = os.environ.get("JARVIS_NAV_CDP", "http://127.0.0.1:9333")
+            try:
+                for tentativa in range(4):  # ao ligar o PC o Edge sempre ligado pode subir uns segundos depois
+                    try:
+                        self.browser = pw.chromium.connect_over_cdp(cdp, timeout=5000)
+                        break
+                    except Exception:  # noqa: BLE001
+                        if tentativa == 3:
+                            raise
+                        time.sleep(5)
+                self.ctx = self.browser.contexts[0] if self.browser.contexts else self.browser.new_context()
+                log(f"navegador: conectado ao Chrome sempre ligado ({cdp})")
+            except Exception as exc:  # noqa: BLE001
+                self.browser = None
+                log(f"navegador: Chrome sempre ligado fora do ar ({type(exc).__name__}); abrindo um próprio")
+                self.ctx = pw.chromium.launch_persistent_context(
+                    str(self.PERFIL), channel="msedge", headless=True,
+                    viewport={"width": 1280, "height": 800}, locale="pt-BR")
             for p in list(self.ctx.pages):
                 self.abas[str(len(self.abas) + 1)] = p
+                self._tamanho(p)
             novas: list = []
             self.ctx.on("page", lambda pg: novas.append(pg))
             p1 = self.pagina("1")
             if p1.url in ("", "about:blank"):
-                p1.goto("https://www.bing.com/?cc=br&setlang=pt-br", wait_until="domcontentloaded")
+                p1.goto("https://www.google.com/", wait_until="domcontentloaded")
             self._publicar()
             ultimo: dict[str, float] = {}
             while True:
+                if self.browser is not None and not self.browser.is_connected():
+                    # o Chrome sempre ligado reiniciou: encerra esta thread; o próximo pedido reconecta
+                    log("navegador: conexão com o Chrome caiu; reconecta no próximo uso")
+                    self.abas = {}
+                    return
                 try:
                     func, res = self._fila.get(timeout=0.3)
                     try:
@@ -222,6 +301,7 @@ class Navegador:
                             while str(n) in self.abas and not self.abas[str(n)].is_closed():
                                 n += 1
                             self.abas[str(n)] = pg
+                            self._tamanho(pg)
                         ultimo.clear()
                         self._publicar()
                     except Exception as exc:  # noqa: BLE001
@@ -237,6 +317,8 @@ class Navegador:
                 for aba, p in list(self.abas.items()):
                     if aba == "_abas" or p.is_closed() or agora - self.visto.get(aba, 0) > 6 or agora - ultimo.get(aba, 0) < 0.8:
                         continue
+                    if agora - self.vivo.get(aba, 0) < 6:
+                        continue  # a tela já vê esta aba ao vivo direto no Chrome: não precisa de print no disco
                     ultimo[aba] = agora
                     try:
                         jpg = NAV_JPG.with_name(f"nav-{aba}.jpg")
@@ -262,23 +344,39 @@ class Navegador:
             self.visto[aba] = time.time()
         if acao == "fechar_aba":
             p = self.abas.pop(aba, None)
-            if p is not None and not p.is_closed() and aba != "1":
+            if p is not None and not p.is_closed():
+                self._alvos.pop(p, None)
                 p.close()
+            if not any(not q.is_closed() for q in self.abas.values()):  # fechou a última: deixa uma em branco
+                self.pagina("1").goto("https://www.google.com/", wait_until="domcontentloaded")
             return
+        if acao == "tamanho":  # a tela do Jarvis pede a proporção do painel: sem faixa preta e clique no lugar
+            h = max(400, min(1600, int(float(a.get("h", 800)))))
+            p = self.pagina(aba, criar=False)
+            if p is not None and not p.is_closed() and (p.viewport_size or {}).get("height") != h:
+                p.set_viewport_size({"width": 1280, "height": h})
+            return
+        if acao == "janela_real":
+            p = self.pagina(aba, criar=False)
+            if p is not None and not p.is_closed():
+                self._janela_real(p, bool(a.get("mostrar", True)))
+            return
+
         p = self.pagina(aba)
         if acao == "abrir":
             url = str(a.get("url", "")).strip()
             if url and "://" not in url:
                 url = ("https://" + url) if "." in url and " " not in url else \
-                    "https://www.bing.com/search?setlang=pt-br&cc=br&q=" + urllib.request.quote(url)
+                    "https://www.google.com/search?hl=pt-BR&q=" + urllib.request.quote(url)
             if url.startswith(("http://", "https://")):
                 p.goto(url, timeout=40000, wait_until="domcontentloaded")
         elif acao == "clique":
-            p.mouse.click(float(a.get("x", 0)) * 1280, float(a.get("y", 0)) * 800,
+            vp = p.viewport_size or {"width": 1280, "height": 800}
+            p.mouse.click(float(a.get("x", 0)) * vp["width"], float(a.get("y", 0)) * vp["height"],
                           click_count=2 if a.get("duplo") else 1,
                           button="right" if a.get("direito") else "left")
         elif acao == "digitar":
-            p.keyboard.type(str(a.get("texto", ""))[:2000])
+            p.keyboard.insert_text(str(a.get("texto", ""))[:2000])  # de uma vez, sem tecla por tecla
             if a.get("enter"):
                 p.keyboard.press("Enter")
         elif acao == "tecla":
@@ -318,6 +416,8 @@ def vigiar_tela() -> None:
                 continue
             if a.get("acao") == "ver":
                 NAV.visto[str(a.get("aba") or "1")] = time.time()
+                if a.get("vivo"):
+                    NAV.vivo[str(a.get("aba") or "1")] = time.time()
                 NAV._garantir()
                 continue
             try:
@@ -436,6 +536,38 @@ def rosto_cadastrar(args: dict) -> str:
     return r.get("texto") or ("Erro: " + str(r.get("erro")))
 
 
+def jarvis_config_ler(_args: dict) -> str:
+    sys.path.insert(0, str(AQUI))
+    import _config
+
+    _config._carregar(_config.AJUSTES_ARQ, vencer=True)
+    linhas = [f"{k} = {v or '(padrão)'}  — {_config.AJUSTES[k]}" for k, v in _config.ler_ajustes().items()]
+    return "Ajustes do Jarvis que posso mudar (valem depois de reiniciar):\n" + "\n".join(linhas)
+
+
+def jarvis_config_mudar(args: dict) -> str:
+    sys.path.insert(0, str(AQUI))
+    import _config
+
+    try:
+        v = _config.gravar_ajuste(str(args.get("chave", "")), str(args.get("valor", "")))
+    except ValueError as exc:
+        return f"Não mudei: {exc}."
+    return (f"Salvo: {str(args.get('chave')).upper()} = {v}. Vale depois de reiniciar o Jarvis "
+            "(use jarvis_reiniciar quando terminar as mudanças).")
+
+
+def jarvis_reiniciar(_args: dict) -> str:
+    http("/comando", {"texto": "__reiniciar__"})
+    return "Reinício pedido: o Jarvis reinicia assim que esta resposta terminar (sem música)."
+
+
+def voz_cadastrar(_args: dict) -> str:
+    http("/comando", {"texto": "__cadastrar_voz__"})
+    return ("Cadastro de voz pedido: assim que esta resposta terminar, o Jarvis pede 3 frases em voz "
+            "alta ao dono e guarda só a impressão numérica da voz neste PC.")
+
+
 def lembrete(args: dict) -> str:
     minutos = float(args.get("minutos", 0))
     texto = str(args.get("texto", "")).strip()[:300]
@@ -482,6 +614,15 @@ FERRAMENTAS = {
                                ["texto"])),
     "navegador_print": (navegador_print, "Salva um print de uma aba do navegador do Jarvis e devolve o caminho.",
                         _obj({"aba": {"type": "string"}})),
+    "jarvis_config_ler": (jarvis_config_ler, "Lista os ajustes do próprio Jarvis (voz, microfone, sensibilidade, "
+                                             "transcrição, senha, saudação, música, modelo) e os valores atuais.",
+                          _obj({})),
+    "jarvis_config_mudar": (jarvis_config_mudar, "Muda um ajuste do próprio Jarvis (chave da lista de jarvis_config_ler). "
+                                                 "Vale depois de jarvis_reiniciar.",
+                            _obj({"chave": {"type": "string"}, "valor": {"type": "string"}}, ["chave", "valor"])),
+    "jarvis_reiniciar": (jarvis_reiniciar, "Reinicia o Jarvis para aplicar ajustes (sem música, já ativo).", _obj({})),
+    "voz_cadastrar": (voz_cadastrar, "Cadastra/atualiza a voz do dono para o Jarvis reconhecer quem fala "
+                                     "(o Jarvis pede 3 frases em voz alta).", _obj({})),
     "lembrete": (lembrete, "O Jarvis fala um lembrete em voz alta daqui a N minutos.",
                  _obj({"minutos": {"type": "number"}, "texto": {"type": "string"}}, ["minutos", "texto"])),
 }

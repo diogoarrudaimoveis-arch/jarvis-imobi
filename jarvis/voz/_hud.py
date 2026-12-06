@@ -23,6 +23,8 @@ HERE = Path(__file__).resolve().parent
 # Envio interno por 127.0.0.1 ("localhost" no Windows tenta IPv6 primeiro e atrasa ~1 s por envio).
 URL = os.environ.get("JARVIS_HUD_URL", "http://127.0.0.1:8765").rstrip("/")
 TELA = os.environ.get("JARVIS_TELA_URL", "http://localhost:8765/")
+TELE_SEG = float(os.environ.get("JARVIS_TELE_SEG", "3"))  # intervalo da telemetria da tela
+ENVIO_SEG = float(os.environ.get("JARVIS_ENVIO_SEG", "0.16"))  # intervalo mínimo entre envios do estado
 import _config  # noqa: E402
 
 ESCRITORIO = _config.ESCRITORIO
@@ -75,7 +77,7 @@ def resumo_escritorio() -> dict:
     total_ag = 0
     try:
         for sala in sorted(ESCRITORIO.iterdir()):
-            if not (sala / "CLAUDE.md").is_file():
+            if not sala.is_dir() or sala.name.startswith("."):
                 continue
             ag = sorted(f.stem for f in (sala / ".claude" / "agents").glob("*.md"))
             total_ag += len(ag)
@@ -88,7 +90,7 @@ def resumo_escritorio() -> dict:
         pass
     ag_raiz = list((raiz / ".claude" / "agents").glob("*.md"))
     skills = set()
-    for base in (ESCRITORIO, raiz / ".claude", Path.home() / ".claude" / "skills"):
+    for base in (ESCRITORIO,):  # só as skills das salas, como o Habblaud conta
         try:
             for f in base.rglob("SKILL.md"):
                 skills.add(f.parent.name)
@@ -241,7 +243,7 @@ class Estado:
             psutil.cpu_percent(None)
             ciclo = {"n": 0, "procs": []}
             while True:
-                time.sleep(2)
+                time.sleep(TELE_SEG)
                 try:
                     agora = psutil.net_io_counters()
                     dt = max(0.5, time.time() - t_ant)
@@ -337,7 +339,7 @@ class Estado:
             except Exception:
                 if now - last_beat > 10:
                     time.sleep(1)
-            time.sleep(0.06)
+            time.sleep(ENVIO_SEG)  # no máximo ~6 envios/s (cada envio leva o estado inteiro)
 
 
 ESTADO = Estado()

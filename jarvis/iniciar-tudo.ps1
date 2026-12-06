@@ -12,13 +12,18 @@ function Write-Etapa($msg) { Add-Content -Path $log -Value ("{0} {1}" -f (Get-Da
 Write-Etapa '--- partida do computador ---'
 
 # 1) Docker Desktop (abre sozinho pelo "Executar ao iniciar"; se não, abrimos)
+#    Se os containers rodarem em outro PC (docker context remoto, via SSH), o Docker Desktop daqui
+#    não é aberto: só abrimos quando o contexto atual for o local.
 $docker = 'C:\Program Files\Docker\Docker\Docker Desktop.exe'
-if (-not (Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue) -and (Test-Path $docker)) {
+$contexto = docker context show 2>$null
+Write-Etapa "contexto do Docker: $contexto"
+if ($contexto -in @('default', 'desktop-linux') -and -not (Get-Process 'Docker Desktop' -ErrorAction SilentlyContinue) -and (Test-Path $docker)) {
     Start-Process $docker
     Write-Etapa 'Docker Desktop aberto'
 }
 $ok = $false
-for ($i = 0; $i -lt 60; $i++) {          # até 5 min
+$relogio = [Diagnostics.Stopwatch]::StartNew()
+while ($relogio.Elapsed.TotalMinutes -lt 5) {   # até 5 min de relógio (no Docker remoto cada tentativa pode levar ~30 s)
     docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { $ok = $true; break }
     Start-Sleep 5

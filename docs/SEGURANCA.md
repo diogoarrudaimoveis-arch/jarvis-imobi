@@ -5,7 +5,7 @@
 | Item | Onde fica | Por quê |
 |---|---|---|
 | `voz/config.local.env` | só no PC | nome da empresa, pastas, sistemas usados |
-| `voz/perfil-navegador/` | só no PC | cookies e logins do navegador do Jarvis |
+| `voz/perfil-chrome/`, `voz/perfil-navegador/` | só no PC | cookies e logins do navegador do Jarvis (Chrome e reserva Edge) |
 | `voz/rostos/*.npy` | só no PC | assinatura numérica de rostos (dado biométrico, LGPD) |
 | `voz/capturas/` | só no PC | prints, fotos da webcam, registros |
 | `voz/assets/jingle*` | só no PC | música própria do usuário |

@@ -2,6 +2,31 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) · versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] - 2026-12-06
+
+### Adicionado
+- Navegador do Jarvis no **Google Chrome real, sempre ligado** (`voz/navegador-sempre.ps1`, tarefa `JarvisNavegador`):
+  janela fora da tela, sem sinais de automação, perfil persistente fora do git, "continuar de onde parou",
+  porta de controle 9333 só em 127.0.0.1 e só para a tela do Jarvis.
+- Tela: navegador **ao vivo** (CDP screencast) com clique, rolagem e digitação instantânea direto na página.
+- Tela: `×` para fechar abas e botão **🔑 Login**, que mostra a janela real do Chrome para o usuário entrar nos sistemas.
+- Ajustes do próprio Jarvis por voz (`jarvis_config_ler`/`jarvis_config_mudar`/`jarvis_reiniciar`) e cadastro da voz do dono
+  (`_voz_id.py`, só impressão numérica, sem áudio; `JARVIS_SO_MINHA_VOZ`).
+- Transcrição com "segunda opinião" (`JARVIS_WHISPER_REFORCO`) quando o modelo rápido fica em dúvida.
+- Instalador: Google Chrome pelo winget, tarefa `JarvisNavegador`, conferência final dos containers
+  (`jarvis-hud`, `habblaud`, `codegraph`) com reinício automático do que travar, e `.\instalar.ps1 -Conferir`.
+
+### Mudado
+- Tela do Jarvis **responsiva** (PC, tablet e celular); o painel do navegador acompanha o tamanho da peça (sem faixa preta).
+- Música não atrapalha mais a escuta (`JARVIS_MUSICA_FATOR`); "mudo" solta o microfone de verdade.
+- Telemetria e envio do estado da tela mais leves (`JARVIS_TELE_SEG`, `JARVIS_ENVIO_SEG`).
+- `iniciar-tudo.ps1` funciona também com Docker remoto (docker context via SSH).
+- `docker-compose.yml` da tela com healthcheck explícito.
+- Pastas de reserva configuráveis: `JARVIS_CLAUDE_DIR_RESERVA` e `JARVIS_ESCRITORIO_RESERVA`.
+
+### Segurança
+- `.gitignore` e `scripts/verificar-segredos.ps1` cobrem qualquer perfil de navegador (`perfil-*/`), cookies, backups e logs.
+
 ## [1.0.0] - 2026-12-05
 
 ### Adicionado

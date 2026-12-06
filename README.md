@@ -8,7 +8,7 @@ Tudo roda no próprio PC Windows; os serviços de apoio ficam em Docker.
 ┌──────────────────────── Windows ────────────────────────┐        ┌──────────── Docker Desktop ────────────┐
 │  Jarvis (Python, C:\jarvis)                              │  HTTP  │  jarvis-hud   tela  127.0.0.1:8765      │
 │   voz: microfone → faster-whisper → Claude Code → voz    │ ─────► │  habblaud     escritório 127.0.0.1:4747 │
-│   navegador próprio (Edge/Playwright, várias abas)       │        │  codegraph    grafo do código (sem rede)│
+│   navegador: Chrome sempre ligado, ao vivo (CDP :9333)   │        │  codegraph    grafo do código (sem rede)│
 │   visão: webcam + uniface (rostos) · telemetria          │        └────────────────────────────────────────┘
 │   servidor MCP próprio + aprovação Permitir/Negar        │
 └──────────────────────────────────────────────────────────┘
@@ -44,16 +44,19 @@ Set-ExecutionPolicy -Scope Process Bypass
 
 O instalador faz, em ordem (pula o que já existe):
 
-1. **Programas base** pelo winget: Git, Python 3.13, uv, Node.js LTS, Docker Desktop
+1. **Programas base** pelo winget: Git, Python 3.13, uv, Node.js LTS, Docker Desktop, Google Chrome
 2. **Claude Code** (`npm i -g @anthropic-ai/claude-code`)
 3. **Jarvis** em `C:\jarvis`: OpenJarvis no commit fixo + a pasta `jarvis/` deste repositório, ambiente Python com `uv`, `voz\config.local.env` criado a partir do modelo, vinheta original gerada
-4. **Docker Desktop** ligado e pronto
-5. **Tela do Jarvis** (`jarvis-hud`) em http://localhost:8765
-6. **Habblaud** em `C:\habblaud`: clone do original na v1.0.3 + `habblaud/habblaud-imobi.patch`, `npm run docker:up`
-7. **CodeGraph** em `C:\codegraph`: container sem rede, mapa em `C:\codegraph\mapa\index.html`
-8. **Partida automática**: tarefa `JarvisShow` no login → `iniciar-tudo.ps1` (Docker → containers saudáveis → CPU calma → Jarvis)
+4. **Navegador do Jarvis**: tarefa `JarvisNavegador` no login → `voz\navegador-sempre.ps1` (Chrome sempre ligado, ver abaixo)
+5. **Docker Desktop** ligado e pronto
+6. **Tela do Jarvis** (`jarvis-hud`) em http://localhost:8765
+7. **Habblaud** em `C:\habblaud`: clone do original na v1.0.3 + `habblaud/habblaud-imobi.patch`, `npm run docker:up`
+8. **CodeGraph** em `C:\codegraph`: container sem rede, mapa em `C:\codegraph\mapa\index.html`
+9. **Partida automática**: tarefa `JarvisShow` no login → `iniciar-tudo.ps1` (Docker → containers saudáveis → CPU calma → Jarvis)
+10. **Conferência final**: espera `jarvis-hud`, `habblaud` e `codegraph` ficarem saudáveis (reinicia uma vez o que travar) e testa a tela (:8765) e o navegador (:9333)
 
-Opções: `-SemProgramas`, `-SemHabblaud`, `-SemCodeGraph`, `-SemTarefa`, `-PastaJarvis`, `-PastaHabblaud`, `-PastaCodeGraph`.
+Opções: `-SemProgramas`, `-SemNavegador`, `-SemHabblaud`, `-SemCodeGraph`, `-SemTarefa`, `-PastaJarvis`, `-PastaHabblaud`, `-PastaCodeGraph`.
+Para só conferir depois: `.\instalar.ps1 -Conferir`.
 
 ### Depois de instalar (só você pode fazer)
 
@@ -91,6 +94,26 @@ Outras: `JARVIS_TTS` (windows, kokoro, piper), `JARVIS_WHISPER` (base, small), `
 | `jarvis-calibrar.cmd` | Mostra o volume do microfone para ajustar as palmas |
 | http://localhost:8765 | Tela: Centro de Comando, Núcleo, Escritório, Navegador, Visão, Notícias. `＋` abre outra tela para outro monitor |
 
+A tela é **responsiva**: no PC as peças ficam lado a lado e arrastáveis; no tablet e no celular viram uma coluna
+com toque, e o painel do navegador se ajusta ao tamanho da peça (sem faixa preta).
+
+### Navegador do Jarvis (Chrome ao vivo)
+
+O Jarvis, o Claude Code e os agentes usam o mesmo **Google Chrome sempre ligado** (`voz\navegador-sempre.ps1`):
+
+- **Janela real, fora da tela**: não é headless nem "navegador de robô" (`navigator.webdriver` falso), então portais,
+  bancos e Google aceitam o login normalmente.
+- **Logins persistentes**: perfil próprio em `C:\jarvis\voz\perfil-chrome` (fora do git); as abas e sessões voltam
+  quando o PC reinicia.
+- **Ao vivo na tela**: o painel Navegador mostra a página em tempo real (protocolo CDP) e você clica, rola e digita
+  direto nela, com acentos e na hora.
+- **Abas**: `＋` abre uma aba, `×` fecha (a vizinha assume).
+- **🔑 Login**: traz a janela de verdade do Chrome para o monitor, para você digitar senha, código ou 2FA; clique
+  de novo para escondê-la. O Jarvis nunca digita senhas.
+- **Segurança**: a porta de controle 9333 escuta só em `127.0.0.1` e só aceita a própria tela (localhost:8765) como origem.
+
+Se o Chrome do Jarvis não estiver no ar, o Jarvis abre um Edge próprio como reserva.
+
 Sem microfone (acesso remoto), use a barra de comandos da tela. Toda ação com efeito (comando, arquivo, envio) aparece
 como cartão **Permitir / Negar** na tela, e também aceita "sim" ou "não" falado.
 
@@ -124,7 +147,7 @@ Resumo (completo em [`docs/SEGURANCA.md`](docs/SEGURANCA.md)):
 
 - Sem chave de API: o Claude Code usa o login da assinatura.
 - O Claude por voz nunca roda em "aceitar tudo": ações com efeito esperam o clique em Permitir.
-- Logins do navegador do Jarvis, rostos cadastrados (só a "assinatura" numérica), fotos e prints ficam só no PC e fora do git.
+- Logins do navegador do Jarvis (perfil do Chrome), rostos cadastrados (só a "assinatura" numérica), fotos e prints ficam só no PC e fora do git.
 - Containers com portas só em 127.0.0.1, `no-new-privileges`, pastas do usuário montadas somente leitura; CodeGraph sem rede.
 
 ## Créditos

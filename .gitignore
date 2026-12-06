@@ -8,6 +8,14 @@ config.local.env
 
 # dados pessoais do Jarvis (logins, rostos, fotos, música própria)
 perfil-navegador/
+perfil-*/
+locutores/
+*cookies*
+backup-*/
+*.bak
+*.log
+*.pem
+*.key
 rostos/
 capturas/
 assets/

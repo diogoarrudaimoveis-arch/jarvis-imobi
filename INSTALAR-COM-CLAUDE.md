@@ -33,11 +33,15 @@ Passos:
 6. Crie a estrutura do escritório em <pasta>\escritorio com uma sala de exemplo (pasta com CLAUDE.md
    descrevendo a missão), para o Habblaud e a tela mostrarem algo.
 7. Teste e me mostre o resultado de cada um:
-   - docker ps: jarvis-hud, habblaud e codegraph "healthy" (o codegraph leva ~2 min)
+   - .\instalar.ps1 -Conferir: jarvis-hud, habblaud e codegraph "healthy" (o codegraph leva alguns minutos),
+     tela respondendo em :8765 e navegador do Jarvis (Chrome) no ar em :9333
    - http://localhost:8765 abre a tela; http://localhost:4747 abre o Habblaud
+   - abra a tela também pelo celular ou numa janela estreita e confira que as peças viram uma coluna
    - C:\jarvis\jarvis-voz.cmd --sem-musica abre o Jarvis; na barra da tela digite "que horas são?"
-   - na tela Navegador, clique na página e digite uma busca
-   - Get-ScheduledTask JarvisShow existe e aponta para C:\jarvis\iniciar-tudo.ps1
+   - no painel Navegador: aparece "AO VIVO"; clique na página e digite uma busca (acentos chegam na hora);
+     ＋ abre uma aba e × fecha; 🔑 Login mostra a janela real do Chrome (clique de novo para esconder).
+     Se eu quiser entrar em algum sistema, peça para EU fazer o login nessa janela.
+   - Get-ScheduledTask JarvisShow e JarvisNavegador existem (iniciar-tudo.ps1 e voz\navegador-sempre.ps1)
 8. No fim, diga em poucas linhas o que ficou pronto, o que não foi testado e como desfazer
    (seção "Desinstalar" de docs/ARQUITETURA.md).
 ```
