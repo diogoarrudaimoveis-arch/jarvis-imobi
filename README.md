@@ -1,8 +1,25 @@
 # Jarvis Imobi
 
+[![Versão](https://img.shields.io/github/v/release/diogoarrudaimoveis-arch/jarvis-imobi?label=vers%C3%A3o&color=0a7)](https://github.com/diogoarrudaimoveis-arch/jarvis-imobi/releases/latest)
+[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue.svg)](LICENSE)
+[![Plataforma](https://img.shields.io/badge/plataforma-Windows%2010%2F11%20%2B%20Docker-0078D6?logo=windows)](#requisitos)
+
 Assistente de voz em português para imobiliárias, ligado ao **Claude Code** pela assinatura (sem chave de API),
 com tela de comando no navegador, escritório virtual de agentes (**Habblaud**) e memória de código (**CodeGraph**).
 Tudo roda no próprio PC Windows; os serviços de apoio ficam em Docker.
+
+## O que o Jarvis faz na imobiliária
+
+- **Opera CRM e portais pelo navegador, ao vivo**: abre, lê e navega nos sistemas da imobiliária num Chrome real que
+  você acompanha na tela (e pode assumir a qualquer momento). Os logins ficam guardados no PC; quem digita a senha é você.
+- **Responde por voz ou por texto**: "Jarvis, quais contratos vencem este mês?", pela fala (palmas + frase de ativação)
+  ou pela barra de comandos da tela, inclusive de longe (celular ou tablet na mesma rede, por acesso remoto).
+- **Organiza a equipe de agentes virtuais** no Habblaud: cada setor (atendimento, captação, locação, marketing,
+  jurídico…) é uma sala com seus agentes do Claude Code, e a tela mostra quem está trabalhando em quê.
+- **Pede permissão antes de qualquer ação sensível**: enviar mensagem, publicar, alterar cadastro ou apagar algo
+  aparece como cartão **Permitir / Negar** na tela; nada sai sem o seu "sim".
+- **Dá o briefing do dia**: saudação pelo horário, clima da cidade, notícias do mercado, agenda e o que mudou desde ontem.
+- **Fica no seu PC**: sem chave de API e sem servidor na nuvem; dados de clientes continuam nos sistemas onde já estão.
 
 ```
 ┌──────────────────────── Windows ────────────────────────┐        ┌──────────── Docker Desktop ────────────┐
@@ -35,7 +52,7 @@ Tudo roda no próprio PC Windows; os serviços de apoio ficam em Docker.
 Abra o **PowerShell** e rode:
 
 ```powershell
-git clone https://github.com/<seu-usuario>/jarvis-imobi.git C:\jarvis-imobi
+git clone https://github.com/diogoarrudaimoveis-arch/jarvis-imobi.git C:\jarvis-imobi
 cd C:\jarvis-imobi
 Set-ExecutionPolicy -Scope Process Bypass
 .\instalar.ps1 -Verificar                      # confere o PC e mostra o plano, sem instalar nada
@@ -65,6 +82,34 @@ claude auth login                              # login da assinatura (abre o nav
 notepad C:\jarvis\voz\config.local.env          # empresa, cidade, frase de ativação, sistemas
 C:\jarvis\jarvis-voz.cmd                        # abre o Jarvis já ativo
 ```
+
+## Como atualizar para novas versões
+
+Cada versão nova sai na aba [Releases](https://github.com/diogoarrudaimoveis-arch/jarvis-imobi/releases), com as
+novidades descritas no [CHANGELOG.md](CHANGELOG.md). Para receber os avisos, clique em **Watch → Custom → Releases**
+no topo do repositório.
+
+Para atualizar um Jarvis já instalado:
+
+1. Feche o Jarvis (janela do `jarvis-voz.cmd` / `jarvis-show.cmd`).
+2. No **PowerShell**:
+
+   ```powershell
+   cd C:\jarvis-imobi
+   git pull                                       # baixa a versão nova (branch main)
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\instalar.ps1 -PastaProjeto 'C:\imobi'         # a mesma pasta de projeto da instalação
+   ```
+
+3. Abra o Jarvis de novo (ou reinicie o PC).
+
+O instalador pula o que já existe e só atualiza o que mudou: o código do Jarvis, a tela (reconstruída no Docker),
+as tarefas de partida e a conferência final. **Ficam como estão**: o seu `voz\config.local.env`, os logins do
+navegador (`voz\perfil-chrome`), rostos e voz cadastrados, e as pastas do Habblaud e do CodeGraph.
+Se uma versão pedir algo a mais (uma variável nova no `config.local.env`, por exemplo), isso vem escrito nas notas
+da Release.
+
+Quer ficar numa versão específica? `git checkout v1.1.0` antes de rodar o instalador (volte com `git checkout main`).
 
 ## Configuração
 
@@ -155,3 +200,8 @@ Resumo (completo em [`docs/SEGURANCA.md`](docs/SEGURANCA.md)):
 [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) · [Habblaud](https://github.com/marmottajr/habblaud) (MIT) ·
 [CodeGraph](https://www.npmjs.com/package/@colbymchenry/codegraph) · [uniface](https://github.com/yakhyo/uniface) ·
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [Open-Meteo](https://open-meteo.com) (clima, sem chave).
+
+## Licença
+
+[MIT](LICENSE) · Jarvis Imobi Contributors. Os projetos de terceiros (OpenJarvis, Habblaud, CodeGraph e demais)
+são baixados das fontes oficiais na instalação e seguem as licenças deles.

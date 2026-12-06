@@ -33,6 +33,11 @@ try {
     $termos = @()
     $extra = Join-Path $env:USERPROFILE '.jarvis-imobi-termos.txt'
     if (Test-Path $extra) { $termos = Get-Content $extra -Encoding UTF8 | Where-Object { $_.Trim() -and -not $_.StartsWith('#') } }
+    # O endereço público do próprio repositório (github.com/<conta>/<repo>) pode aparecer na documentação;
+    # fora desse endereço exato, o nome da conta continua sendo procurado como termo da instalação.
+    $proprio = ''
+    $origem = git remote get-url origin 2>$null
+    if ($origem -match 'github\.com[:/]([^/]+/[^/.]+?)(\.git)?$') { $proprio = 'github.com/' + $Matches[1] }
 
     foreach ($a in $arquivos) {
         if (-not (Test-Path $a -PathType Leaf)) { continue }
@@ -40,6 +45,11 @@ try {
         $t = [IO.File]::ReadAllText((Resolve-Path $a))
         foreach ($k in $padroes.Keys) {
             if ($t -match $padroes[$k]) { $achados += "$k em $a" }
+        }
+        if ($proprio) {
+            $t = [regex]::Replace($t, [regex]::Escape($proprio), 'github.com/REPOSITORIO', 'IgnoreCase')
+            # badges usam img.shields.io/github/.../<conta>/<repo>
+            $t = [regex]::Replace($t, [regex]::Escape($proprio.Substring(11)) + '(?=[/?#)"\s]|$)', 'REPOSITORIO', 'IgnoreCase')
         }
         foreach ($termo in $termos) {
             if ($t.IndexOf($termo.Trim(), [StringComparison]::OrdinalIgnoreCase) -ge 0) { $achados += "termo da instalação em $a" }
