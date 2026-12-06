@@ -2,6 +2,21 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) · versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.1.1] - 2026-12-06
+
+### Mudado
+- Habblaud atualizado da v1.0.3 para a **v1.0.6** (commit `70a4216`), com o `habblaud/habblaud-imobi.patch` refeito
+  sobre ela: equipe cadastrada nas salas, salas fixas e healthcheck tolerante continuam iguais.
+  As salas fixas também passam a valer na limpeza de salas vazias nova da 1.0.6.
+- `instalar.ps1`: quem já tem o Habblaud instalado numa versão anterior recebe a atualização ao rodar o instalador de
+  novo (as mudanças locais antigas ficam guardadas em `habblaud-backup-*.patch`).
+
+### Adicionado
+- Arquivo `LICENSE` (MIT) dentro do pacote da versão.
+
+### Segurança
+- Patch do Habblaud sem dados de uma instalação (exemplos de pastas e comentários genéricos).
+
 ## [1.1.0] - 2026-12-06
 
 ### Adicionado

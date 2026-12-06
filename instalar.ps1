@@ -44,7 +44,7 @@ $Versoes = @{
     OpenJarvisRepo = 'https://github.com/open-jarvis/OpenJarvis.git'
     OpenJarvisCommit = '22dd2dbf'
     HabblaudRepo = 'https://github.com/marmottajr/habblaud.git'
-    HabblaudCommit = 'faa1a01'      # v1.0.3 + habblaud/habblaud-imobi.patch
+    HabblaudCommit = '70a4216'      # v1.0.6 + habblaud/habblaud-imobi.patch
 }
 
 function Write-Passo($n, $txt) { Write-Host "`n[$n] $txt" -ForegroundColor Cyan }
@@ -225,7 +225,20 @@ if (-not $SemHabblaud) {
             git -C $PastaHabblaud checkout -q -B imobi $Versoes.HabblaudCommit
             git -C $PastaHabblaud apply --whitespace=nowarn "$Repo\habblaud\habblaud-imobi.patch"
         } else {
-            Write-Aviso "$PastaHabblaud já existe: mantive como está (o patch não foi reaplicado)."
+            # Atualização: se a cópia instalada é de uma versão anterior, guarda as mudanças locais num arquivo,
+            # vai para a versão nova e reaplica o patch do Jarvis Imobi. O .env e os dados do container ficam.
+            git -C $PastaHabblaud fetch -q --tags origin
+            git -C $PastaHabblaud merge-base --is-ancestor $Versoes.HabblaudCommit HEAD 2>$null
+            if ($LASTEXITCODE -eq 0) {
+                Write-Ok "$PastaHabblaud já está na versão do instalador (ou mais nova): mantive como está."
+            } else {
+                $bkp = "$PastaHabblaud-backup-$(Get-Date -Format yyyyMMdd-HHmm).patch"
+                git -C $PastaHabblaud diff HEAD --output="$bkp"
+                git -C $PastaHabblaud checkout -q -f -B imobi $Versoes.HabblaudCommit
+                git -C $PastaHabblaud apply --whitespace=nowarn "$Repo\habblaud\habblaud-imobi.patch"
+                if ($LASTEXITCODE -ne 0) { throw "O patch do Habblaud não aplicou. Suas mudanças antigas estão em $bkp." }
+                Write-Ok "Habblaud atualizado para $($Versoes.HabblaudCommit) (mudanças antigas guardadas em $bkp)"
+            }
         }
         New-Item -ItemType Directory -Force "$PastaHabblaud\scripts\vazio" | Out-Null
         if (-not (Test-Path "$PastaHabblaud\.env")) {
@@ -234,7 +247,7 @@ if (-not $SemHabblaud) {
             [IO.File]::WriteAllText("$PastaHabblaud\.env", $env_, (New-Object Text.UTF8Encoding($false)))
         }
         Push-Location $PastaHabblaud; npm ci; npm run docker:up; Pop-Location
-    } "clonar Habblaud @$($Versoes.HabblaudCommit), aplicar patch, .env, npm ci, npm run docker:up"
+    } "clonar (ou atualizar) Habblaud @$($Versoes.HabblaudCommit) = v1.0.6, aplicar patch, .env, npm ci, npm run docker:up"
 }
 
 # ------------------------------------------------------------------ 7. CodeGraph

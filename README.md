@@ -67,7 +67,7 @@ O instalador faz, em ordem (pula o que já existe):
 4. **Navegador do Jarvis**: tarefa `JarvisNavegador` no login → `voz\navegador-sempre.ps1` (Chrome sempre ligado, ver abaixo)
 5. **Docker Desktop** ligado e pronto
 6. **Tela do Jarvis** (`jarvis-hud`) em http://localhost:8765
-7. **Habblaud** em `C:\habblaud`: clone do original na v1.0.3 + `habblaud/habblaud-imobi.patch`, `npm run docker:up`
+7. **Habblaud** em `C:\habblaud`: clone do original na v1.0.6 + `habblaud/habblaud-imobi.patch`, `npm run docker:up`
 8. **CodeGraph** em `C:\codegraph`: container sem rede, mapa em `C:\codegraph\mapa\index.html`
 9. **Partida automática**: tarefa `JarvisShow` no login → `iniciar-tudo.ps1` (Docker → containers saudáveis → CPU calma → Jarvis)
 10. **Conferência final**: espera `jarvis-hud`, `habblaud` e `codegraph` ficarem saudáveis (reinicia uma vez o que travar) e testa a tela (:8765) e o navegador (:9333)
@@ -105,7 +105,9 @@ Para atualizar um Jarvis já instalado:
 
 O instalador pula o que já existe e só atualiza o que mudou: o código do Jarvis, a tela (reconstruída no Docker),
 as tarefas de partida e a conferência final. **Ficam como estão**: o seu `voz\config.local.env`, os logins do
-navegador (`voz\perfil-chrome`), rostos e voz cadastrados, e as pastas do Habblaud e do CodeGraph.
+navegador (`voz\perfil-chrome`), rostos e voz cadastrados, o `.env` e os dados do Habblaud, e a pasta do CodeGraph. Quando a versão nova traz
+um Habblaud mais novo, o instalador atualiza a cópia em `C:\habblaud` e reaplica o patch (as mudanças locais antigas
+ficam guardadas num arquivo `habblaud-backup-*.patch` ao lado).
 Se uma versão pedir algo a mais (uma variável nova no `config.local.env`, por exemplo), isso vem escrito nas notas
 da Release.
 

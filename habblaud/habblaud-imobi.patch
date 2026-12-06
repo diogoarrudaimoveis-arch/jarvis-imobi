@@ -1,8 +1,8 @@
 diff --git a/client/src/ui/model.test.ts b/client/src/ui/model.test.ts
-index 295a5da..45224eb 100644
+index 0f53217..c3a696a 100644
 --- a/client/src/ui/model.test.ts
 +++ b/client/src/ui/model.test.ts
-@@ -71,8 +71,19 @@ const snap = { rooms, agents, accounts };
+@@ -73,8 +73,19 @@ const snap = { rooms, agents, accounts };
  
  describe('computeCounters', () => {
    it('conta salas, agentes presentes, trabalhando, subagentes ativos e esperando', () => {
@@ -24,7 +24,7 @@ index 295a5da..45224eb 100644
    });
    it('waitingAgents ordena por quem espera há mais tempo', () => {
      expect(waitingAgents(agents).map((a) => a.id)).toEqual(['ana', 'marina']);
-@@ -266,7 +277,7 @@ describe('contagem e ordem com shells', () => {
+@@ -346,7 +357,7 @@ describe('contagem e ordem com shells', () => {
      agent({ id: 'gabi', roomId: 'mega', status: 'waiting', startedAt: 5 }),
    ];
    it('computeCounters conta os shells esperados e tira do "trabalhando" quem está parado num comando longo', () => {
@@ -34,7 +34,7 @@ index 295a5da..45224eb 100644
    it('shellWaitingAgents: de quem espera há mais tempo para o mais recente', () => {
      expect(shellWaitingAgents(list, NOW).map((a) => a.id)).toEqual(['beatriz', 'caio', 'eva']);
 diff --git a/client/src/ui/model.ts b/client/src/ui/model.ts
-index fd0f860..6419fce 100644
+index f070ae4..ebe783b 100644
 --- a/client/src/ui/model.ts
 +++ b/client/src/ui/model.ts
 @@ -60,13 +60,21 @@ export interface Counters {
@@ -61,17 +61,19 @@ index fd0f860..6419fce 100644
      if (!isPresent(a)) continue;
      c.agents++;
 diff --git a/client/src/ui/sidebar.ts b/client/src/ui/sidebar.ts
-index 577615d..bf3c1fa 100644
+index 1a3ff4d..248382d 100644
 --- a/client/src/ui/sidebar.ts
 +++ b/client/src/ui/sidebar.ts
-@@ -1,5 +1,5 @@
+@@ -1,7 +1,7 @@
  // Barra lateral: busca, filtro por conta e a lista de salas -> agentes -> subagentes.
+ // Agente dispensado (ui/dismiss.ts) sai da lista e das contagens da sala; no fim da lista fica quantos são e o
+ // botão de trazer todos de volta.
 -import type { AccountInfo, AgentInfo } from '../../../shared/types';
 +import type { AccountInfo, AgentInfo, RoomRoster, RosterEntry } from '../../../shared/types';
  import { roomTheme } from '../art';
  import type { UiComponent, UiContext } from './context';
  import { moveAgent, orderAgents } from './agentorder';
-@@ -23,6 +23,25 @@ interface RoomRefs {
+@@ -25,6 +25,25 @@ interface RoomRefs {
    tasksBar: HTMLElement;
    tasksText: HTMLElement;
    nodes: KeyedList<AgentNode>;
@@ -97,7 +99,7 @@ index 577615d..bf3c1fa 100644
  }
  
  interface NodeRefs {
-@@ -227,7 +246,12 @@ export class Sidebar implements UiComponent {
+@@ -252,7 +271,12 @@ export class Sidebar implements UiComponent {
        // Sem tema: mantém a cor padrão do CSS.
      }
      const agentsEl = h('ul', { class: 'ui-nodes' });
@@ -111,7 +113,7 @@ index 577615d..bf3c1fa 100644
      const accs = new KeyedList<AccountInfo | string>(accsEl, {
        animate: false,
        key: (a) => (typeof a === 'string' ? a : a.id),
-@@ -239,7 +263,7 @@ export class Sidebar implements UiComponent {
+@@ -264,7 +288,7 @@ export class Sidebar implements UiComponent {
        create: (n) => this.createNode(n),
        update: (el, n) => this.updateNode(el, n),
      });
@@ -120,7 +122,7 @@ index 577615d..bf3c1fa 100644
      return section;
    }
  
-@@ -265,6 +289,23 @@ export class Sidebar implements UiComponent {
+@@ -290,6 +314,23 @@ export class Sidebar implements UiComponent {
        updateProgress(r.tasksBar, t.completed, t.total, t.inProgress);
        setText(r.tasksText, tr('{0}/{1} tarefas', [t.completed, t.total]));
      }
@@ -145,10 +147,10 @@ index 577615d..bf3c1fa 100644
      const ordered = orderAgents(g.room.id, g.nodes, (n) => n.agent.sessionId);
      this.shown.set(g.room.id, ordered);
 diff --git a/client/src/ui/styles.css b/client/src/ui/styles.css
-index 1ab6ceb..35631aa 100644
+index d233f35..108442b 100644
 --- a/client/src/ui/styles.css
 +++ b/client/src/ui/styles.css
-@@ -1644,6 +1644,67 @@
+@@ -1649,6 +1649,67 @@
    font-variant-numeric: tabular-nums;
  }
  
@@ -217,7 +219,7 @@ index 1ab6ceb..35631aa 100644
    display: flex;
    flex-direction: column;
 diff --git a/client/src/ui/topbar.ts b/client/src/ui/topbar.ts
-index 9d1f490..984a11a 100644
+index fcf12bf..a8e1306 100644
 --- a/client/src/ui/topbar.ts
 +++ b/client/src/ui/topbar.ts
 @@ -23,6 +23,8 @@ interface CounterRefs {
@@ -229,7 +231,7 @@ index 9d1f490..984a11a 100644
    { key: 'working', singular: tr('trabalhando'), plural: tr('trabalhando'), hint: tr('Agentes processando um pedido agora') },
    { key: 'subagents', singular: tr('subagente'), plural: tr('subagentes'), hint: tr('Subagentes em atividade') },
    { key: 'waiting', singular: tr('precisa de você'), plural: tr('precisam de você'), hint: tr('Agentes esperando sua resposta no terminal') },
-@@ -202,6 +204,8 @@ export class TopBar implements UiComponent {
+@@ -204,6 +206,8 @@ export class TopBar implements UiComponent {
        setText(refs.value, formatInt(n));
        setText(refs.label, n === 1 ? def.singular : def.plural);
        setAttr(refs.el, 'aria-label', `${formatInt(n)} ${n === 1 ? def.singular : def.plural}`);
@@ -239,10 +241,10 @@ index 9d1f490..984a11a 100644
      const waiting = this.counters.get('waiting')!.el as HTMLButtonElement;
      waiting.classList.toggle('is-active', c.waiting > 0);
 diff --git a/docker-compose.yml b/docker-compose.yml
-index 59e62cc..1d0f29e 100644
+index c3cd5bd..13a75ba 100644
 --- a/docker-compose.yml
 +++ b/docker-compose.yml
-@@ -25,6 +25,9 @@ services:
+@@ -28,6 +28,9 @@ services:
        # docker-compose.override.yml que o docker:up gera.
      volumes:
        - habblaud-data:/data
@@ -252,7 +254,7 @@ index 59e62cc..1d0f29e 100644
      # Opções que podem vir do .env (ou do ambiente) para dentro do container.
      environment:
        HABBLAUD_ALLOWED_HOSTS: ${HABBLAUD_ALLOWED_HOSTS:-}
-@@ -37,6 +40,10 @@ services:
+@@ -41,6 +44,10 @@ services:
        # 0 desliga a verificação de versão nova (consulta às releases no GitHub a cada 6 h).
        HABBLAUD_UPDATE_CHECK: ${HABBLAUD_UPDATE_CHECK:-}
        HABBLAUD_LANG: ${HABBLAUD_LANG:-}
@@ -260,10 +262,10 @@ index 59e62cc..1d0f29e 100644
 +      HABBLAUD_PROJECT_MAP: ${HABBLAUD_PROJECT_MAP:-}
 +      # Salas que aparecem sempre, mesmo sem sessão aberta (pastas separadas por ;).
 +      HABBLAUD_FIXED_ROOMS: ${HABBLAUD_FIXED_ROOMS:-}
-       # 0 desliga as sessões do Codex no escritório.
+       # 0 desliga as sessões do Codex no escritório. Vale também só no .env: o docker:up lê o mesmo valor (o do
+       # ambiente vence, como aqui) e aí não monta nada do Codex.
        HABBLAUD_CODEX: ${HABBLAUD_CODEX:-}
-       # 1 liga o Novo agente pelo escritório (no Docker, quem começa a sessão é o auxiliar do host, npm run
-@@ -67,6 +74,15 @@ services:
+@@ -73,6 +80,15 @@ services:
        - no-new-privileges:true
      # Processo init mínimo: repassa sinais e recolhe processos órfãos.
      init: true
@@ -280,10 +282,10 @@ index 59e62cc..1d0f29e 100644
  volumes:
    habblaud-data:
 diff --git a/package.json b/package.json
-index 587db21..f3d1f64 100644
+index fc12e88..6e96590 100644
 --- a/package.json
 +++ b/package.json
-@@ -62,5 +62,9 @@
+@@ -65,5 +65,9 @@
      "@xterm/addon-serialize": "^0.14.0",
      "@xterm/headless": "^6.0.0",
      "node-pty": "^1.1.0"
@@ -294,21 +296,21 @@ index 587db21..f3d1f64 100644
    }
  }
 diff --git a/server/index.ts b/server/index.ts
-index 227e0e5..643d19b 100644
+index 238c53f..915a16b 100644
 --- a/server/index.ts
 +++ b/server/index.ts
-@@ -58,6 +58,7 @@ import { OwnerSocial } from './world/social';
- import { BuildingTokens } from './world/tokens';
- import { BuildingUplink } from './world/uplink';
+@@ -74,6 +74,7 @@ import { BuildingUplink } from './world/uplink';
  import { WorldViewer } from './world/viewer';
+ import { createProjectSizes } from './projects/sizes';
+ import { groupProjects } from '../shared/projects';
 +import { mapProjectDir, parseFixedRooms, parseProjectMap, RosterCache } from './model/roster';
  
  const config = loadConfig();
  const startedAt = Date.now();
-@@ -116,6 +117,12 @@ const accounts = new AccountsService({
- const office = new Office({
+@@ -133,6 +134,12 @@ const office = new Office({
    names,
    roomAlias: (path) => roomAliases.get(path),
+   roomTitles: config.roomTitles,
 +  roster: (() => {
 +    const rosters = new RosterCache();
 +    const projectMap = parseProjectMap(process.env.HABBLAUD_PROJECT_MAP);
@@ -319,10 +321,10 @@ index 227e0e5..643d19b 100644
    // No modo dev o Vite serve o cliente direto do código-fonte: não há build para comparar.
    build: config.dev ? undefined : createBuildReader(config.rootDir),
 diff --git a/server/model/office.ts b/server/model/office.ts
-index aacf0b7..79c2bdb 100644
+index 4cd0fac..a12eed1 100644
 --- a/server/model/office.ts
 +++ b/server/model/office.ts
-@@ -18,6 +18,7 @@ import type {
+@@ -19,6 +19,7 @@ import type {
    PtyInfo,
    PtyStatus,
    RoomInfo,
@@ -330,10 +332,10 @@ index aacf0b7..79c2bdb 100644
    ShellJob,
    SourceInfo,
    TaskItem,
-@@ -56,6 +57,10 @@ export interface OfficeDeps {
-   names: NameStore;
-   /** Nome escolhido pelo usuário para a sala da pasta (model/room-aliases.ts), se houver. */
+@@ -61,6 +62,10 @@ export interface OfficeDeps {
    roomAlias?: (path: string) => string | undefined;
+   /** Nomeia a sala com o título da sessão do agente principal quando não há apelido (HABBLAUD_ROOM_TITLES). */
+   roomTitles?: boolean;
 +  /** Equipe cadastrada na pasta da sala (model/roster.ts); ausente nos testes e no demo. */
 +  roster?: (path: string) => RoomRoster | undefined;
 +  /** Salas fixas (HABBLAUD_FIXED_ROOMS): aparecem sempre, mesmo sem nenhuma sessão aberta na pasta. */
@@ -341,7 +343,7 @@ index aacf0b7..79c2bdb 100644
    version: string;
    /** Build do cliente servido (ver OfficeSnapshot.meta.build); ausente no modo dev e nos testes. */
    build?: () => string | undefined;
-@@ -220,8 +225,19 @@ export class Office {
+@@ -235,8 +240,19 @@ export class Office {
  
    constructor(private readonly deps: OfficeDeps) {
      this.now = deps.now ?? Date.now;
@@ -361,16 +363,7 @@ index aacf0b7..79c2bdb 100644
    /** Avisado (síncrono) sempre que algo muda; o hub decide quando fazer commit(). */
    onChange(cb: () => void): () => void {
      this.listeners.add(cb);
-@@ -930,7 +946,7 @@ export class Office {
-     if (this.effects.prune(now)) this.markDirty();
-     if (removed) {
-       const occupied = new Set([...this.agents.values()].map((r) => r.info.roomId));
--      for (const id of [...this.rooms.keys()]) if (!occupied.has(id)) this.rooms.delete(id);
-+      for (const id of [...this.rooms.keys()]) if (!occupied.has(id) && !this.fixed.has(id)) this.rooms.delete(id);
-       this.recomputeRoomNames();
-       this.markDirty();
-     }
-@@ -970,6 +986,11 @@ export class Office {
+@@ -1053,6 +1069,11 @@ export class Office {
      for (const room of rooms) {
        const effect = this.effects.get(room.id, now) ?? this.demoSnap?.rooms.find((r) => r.id === room.id)?.effect;
        if (effect) room.effect = { ...effect };
@@ -382,9 +375,19 @@ index aacf0b7..79c2bdb 100644
      }
      const perms = this.deps.permissions?.();
      const real = [...this.agents.values()].map((r) => applyPermission(cloneAgent(r.info), perms?.get(r.info.id)));
+@@ -1126,7 +1147,8 @@ export class Office {
+   /** Tira as salas sem ninguém (nem em período de graça). */
+   private dropEmptyRooms(): void {
+     const occupied = new Set([...this.agents.values()].map((r) => r.info.roomId));
+-    for (const id of [...this.rooms.keys()]) if (!occupied.has(id)) this.rooms.delete(id);
++    // salas fixas (HABBLAUD_FIXED_ROOMS) ficam mesmo vazias
++    for (const id of [...this.rooms.keys()]) if (!occupied.has(id) && !this.fixed.has(id)) this.rooms.delete(id);
+     this.recomputeRoomNames();
+   }
+ 
 diff --git a/server/model/roster.test.ts b/server/model/roster.test.ts
 new file mode 100644
-index 0000000..a449689
+index 0000000..974e150
 --- /dev/null
 +++ b/server/model/roster.test.ts
 @@ -0,0 +1,89 @@
@@ -463,10 +466,10 @@ index 0000000..a449689
 +});
 +
 +describe('mapProjectDir', () => {
-+  const map = parseProjectMap(String.raw`C:\Users\fulano\Documents\meu projeto=>/projetos/imobi; /x => /y`);
++  const map = parseProjectMap(String.raw`C:\Users\Corretor\OneDrive\Desktop\minha imobiliaria=>/projetos/imobi; /x => /y`);
 +  it('troca o começo do caminho do Windows pela pasta montada', () => {
-+    expect(mapProjectDir(String.raw`C:\Users\fulano\Documents\meu projeto\escritorio\diretoria`, map)).toBe('/projetos/imobi/escritorio/diretoria');
-+    expect(mapProjectDir('c:/users/fulano/documents/meu projeto', map)).toBe('/projetos/imobi');
++    expect(mapProjectDir(String.raw`C:\Users\Corretor\OneDrive\Desktop\minha imobiliaria\escritorio\diretoria`, map)).toBe('/projetos/imobi/escritorio/diretoria');
++    expect(mapProjectDir('c:/users/corretor/onedrive/desktop/minha imobiliaria', map)).toBe('/projetos/imobi');
 +  });
 +  it('não mexe em pasta fora do mapa nem em prefixo parcial', () => {
 +    expect(mapProjectDir(String.raw`C:\habblaud`, map)).toBe(String.raw`C:\habblaud`);
@@ -635,13 +638,13 @@ index 0000000..3117e57
 +  return dir;
 +}
 diff --git a/shared/locales/en.ts b/shared/locales/en.ts
-index 46e8fc7..eb762ca 100644
+index aacda00..6b83ca2 100644
 --- a/shared/locales/en.ts
 +++ b/shared/locales/en.ts
-@@ -3273,4 +3273,14 @@ export const EN: Readonly<Record<string, string>> = {
-   "Carimbo deixado na portaria: {0}": "Stamp left at the front desk: {0}",
-   "Entre no prédio ou chegue mais perto da porta para carimbar.": "Go into the building or get closer to the door to stamp.",
-   "O carimbo não foi deixado. Tente de novo.": "The stamp wasn't left. Try again.",
+@@ -3958,4 +3958,14 @@ export const EN: Readonly<Record<string, string>> = {
+   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Codex hook key with mode 0640: the container user (uid {0}) is someone else and reads it through group {1}.",
+   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}): {2}{3}",
+ 
 +  "agente cadastrado": "registered agent",
 +  "agentes cadastrados": "registered agents",
 +  "skill": "skill",
@@ -654,13 +657,13 @@ index 46e8fc7..eb762ca 100644
 +  "Skills cadastradas nas salas (.claude/skills)": "Skills registered in the rooms (.claude/skills)",
  };
 diff --git a/shared/locales/es.ts b/shared/locales/es.ts
-index 0e07979..fa83cfa 100644
+index 1fd9464..fc6bce9 100644
 --- a/shared/locales/es.ts
 +++ b/shared/locales/es.ts
-@@ -3274,4 +3274,14 @@ export const ES: Readonly<Record<string, string>> = {
-   "Carimbo deixado na portaria: {0}": "Sello dejado en la recepción: {0}",
-   "Entre no prédio ou chegue mais perto da porta para carimbar.": "Entra al edificio o acércate más a la puerta para sellar.",
-   "O carimbo não foi deixado. Tente de novo.": "El sello no se dejó. Inténtalo de nuevo.",
+@@ -3959,4 +3959,14 @@ export const ES: Readonly<Record<string, string>> = {
+   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Clave del hook de Codex con modo 0640: el usuario del contenedor (uid {0}) es otro y la lee por el grupo {1}.",
+   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}): {2}{3}",
+ 
 +  "agente cadastrado": "agente registrado",
 +  "agentes cadastrados": "agentes registrados",
 +  "skill": "skill",
@@ -673,13 +676,13 @@ index 0e07979..fa83cfa 100644
 +  "Skills cadastradas nas salas (.claude/skills)": "Skills registradas en las salas (.claude/skills)",
  };
 diff --git a/shared/locales/fr.ts b/shared/locales/fr.ts
-index 7e27d0e..4d03870 100644
+index 6305f84..408ca2b 100644
 --- a/shared/locales/fr.ts
 +++ b/shared/locales/fr.ts
-@@ -3290,4 +3290,14 @@ export const FR: Readonly<Record<string, string>> = {
-   "Carimbo deixado na portaria: {0}": "Tampon laissé à l'accueil : {0}",
-   "Entre no prédio ou chegue mais perto da porta para carimbar.": "Entrez dans l'immeuble ou approchez-vous de la porte pour tamponner.",
-   "O carimbo não foi deixado. Tente de novo.": "Le tampon n'a pas été laissé. Réessayez.",
+@@ -3975,4 +3975,14 @@ export const FR: Readonly<Record<string, string>> = {
+   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Clé du hook Codex en mode 0640 : l'utilisateur du conteneur (uid {0}) est un autre et la lit via le groupe {1}.",
+   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}) : {2}{3}",
+ 
 +  "agente cadastrado": "agent enregistré",
 +  "agentes cadastrados": "agents enregistrés",
 +  "skill": "skill",
@@ -692,10 +695,10 @@ index 7e27d0e..4d03870 100644
 +  "Skills cadastradas nas salas (.claude/skills)": "Skills enregistrées dans les salles (.claude/skills)",
  };
 diff --git a/shared/types.ts b/shared/types.ts
-index 6c8cde9..31e6c02 100644
+index dec5335..b408b60 100644
 --- a/shared/types.ts
 +++ b/shared/types.ts
-@@ -207,6 +207,23 @@ export interface RoomInfo {
+@@ -251,6 +251,23 @@ export interface RoomInfo {
    createdAt: number;
    /** Efeito visual temporário na sala (eventos do GitHub detectados nos transcripts; ver shared/github.ts). */
    effect?: RoomEffect;
