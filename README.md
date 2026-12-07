@@ -67,7 +67,7 @@ O instalador faz, em ordem (pula o que já existe):
 4. **Navegador do Jarvis**: tarefa `JarvisNavegador` no login → `voz\navegador-sempre.ps1` (Chrome sempre ligado, ver abaixo)
 5. **Docker Desktop** ligado e pronto
 6. **Tela do Jarvis** (`jarvis-hud`) em http://localhost:8765
-7. **Habblaud** em `C:\habblaud`: clone do original na v1.0.6 + `habblaud/habblaud-imobi.patch`, `npm run docker:up`
+7. **Habblaud** em `C:\habblaud`: clone do original na v1.0.7 + `habblaud/habblaud-imobi.patch`, `npm run docker:up`
 8. **CodeGraph** em `C:\codegraph`: container sem rede, mapa em `C:\codegraph\mapa\index.html`
 9. **Partida automática**: tarefa `JarvisShow` no login → `iniciar-tudo.ps1` (Docker → containers saudáveis → CPU calma → Jarvis)
 10. **Conferência final**: espera `jarvis-hud`, `habblaud` e `codegraph` ficarem saudáveis (reinicia uma vez o que travar) e testa a tela (:8765) e o navegador (:9333)

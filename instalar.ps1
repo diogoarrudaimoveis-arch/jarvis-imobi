@@ -44,7 +44,7 @@ $Versoes = @{
     OpenJarvisRepo = 'https://github.com/open-jarvis/OpenJarvis.git'
     OpenJarvisCommit = '22dd2dbf'
     HabblaudRepo = 'https://github.com/marmottajr/habblaud.git'
-    HabblaudCommit = '70a4216'      # v1.0.6 + habblaud/habblaud-imobi.patch
+    HabblaudCommit = '17d4cf1'      # v1.0.7 + habblaud/habblaud-imobi.patch
 }
 
 function Write-Passo($n, $txt) { Write-Host "`n[$n] $txt" -ForegroundColor Cyan }
@@ -247,7 +247,7 @@ if (-not $SemHabblaud) {
             [IO.File]::WriteAllText("$PastaHabblaud\.env", $env_, (New-Object Text.UTF8Encoding($false)))
         }
         Push-Location $PastaHabblaud; npm ci; npm run docker:up; Pop-Location
-    } "clonar (ou atualizar) Habblaud @$($Versoes.HabblaudCommit) = v1.0.6, aplicar patch, .env, npm ci, npm run docker:up"
+    } "clonar (ou atualizar) Habblaud @$($Versoes.HabblaudCommit) = v1.0.7, aplicar patch, .env, npm ci, npm run docker:up"
 }
 
 # ------------------------------------------------------------------ 7. CodeGraph

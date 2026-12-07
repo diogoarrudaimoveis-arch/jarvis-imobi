@@ -2,6 +2,14 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) · versões [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.1.2] - 2026-12-07
+
+### Mudado
+- Habblaud atualizado da v1.0.6 para a **v1.0.7** (commit `17d4cf1`): o Codex passa a mostrar o papel certo dos
+  subagentes. O `habblaud/habblaud-imobi.patch` foi refeito sobre ela, sem mudança nas customizações (equipe das salas,
+  salas fixas e healthcheck tolerante).
+- Quem já tem o Habblaud instalado recebe a atualização rodando o `instalar.ps1` de novo.
+
 ## [1.1.1] - 2026-12-06
 
 ### Mudado
